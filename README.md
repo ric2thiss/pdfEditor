@@ -18,7 +18,7 @@ Import this repository and select the Vite preset. Use `npm run build` and outpu
 
 ## Limits
 
-- Existing text is covered using a sampled background color. The original remains in the document. Never use this for redaction. Complex backgrounds and tightly spaced lines may show artifacts.
-- PDF text may be split into fragments. Scanned pages, outlines and rotated text can still receive overlays but have no supported editable text layer. There is no OCR.
-- Font matching uses detected page text and available browser fonts. Subset fonts or custom encodings can require choosing a different font. Added content is exported as transparent images for visual consistency and is not searchable or individually editable after reopening.
+- Supported existing text is rewritten directly in the PDF page content. Replacements stay searchable and use the original font resource, size, color and baseline. Longer lines can overlap nearby content because the page does not reflow. This editor is not a secure redaction tool.
+- Editing requires a horizontal text run that can be matched to its PDF drawing instructions. Complex encodings, inline images, nested forms, and separately positioned fragments can prevent matching. Missing font characters are flagged instead of substituting a different typeface. Scanned pages, outlines and rotated text can still receive overlays but have no supported editable text layer. There is no OCR.
+- The font picker applies to newly added text. New text boxes, signatures and images are exported as transparent images. They cannot be individually edited after reopening.
 - Signatures are drawings. Editing may invalidate an existing digital signature. Use unlocked PDFs. Large documents and images are subject to browser memory limits.

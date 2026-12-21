@@ -1,0 +1,287 @@
+import {
+  PDFArray,
+  PDFName,
+  PDFObjectParser,
+  PDFNumber,
+  PDFString,
+  PDFHexString,
+  decodePDFRawStream,
+} from "pdf-lib";
+import { OPS, AnnotationMode } from "pdfjs-dist/legacy/build/pdf.mjs";
+
+// Read PDF operands with pdf-lib, leaving non-text operators byte-for-byte intact.
+function streams(page) {
+  const contents = page.node.Contents();
+  return contents instanceof PDFArray
+    ? contents.asArray()
+    : contents
+      ? [page.node.get(PDFName.of("Contents"))]
+      : [];
+}
+function scan(page) {
+  const ctx = page.doc.context,
+    runs = [];
+  for (const [index, ref] of streams(page).entries()) {
+    const data = decodePDFRawStream(ctx.lookup(ref)).decode();
+    const parser = PDFObjectParser.forBytes(data, ctx),
+      cursor = parser.bytes;
+    let operand, start;
+    while (!cursor.done()) {
+      parser.skipWhitespaceAndComments();
+      if (cursor.done()) break;
+      const pos = cursor.offset();
+      const c = String.fromCharCode(cursor.peek());
+      if (/[+\-.0-9/(<\[]/.test(c)) {
+        start = pos;
+        operand = parser.parseObject();
+      } else {
+        let op = "";
+        while (
+          !cursor.done() &&
+          !/[\x00\t\r\n\f ()<>\[\]{}/%]/.test(
+            String.fromCharCode(cursor.peek()),
+          )
+        )
+          op += String.fromCharCode(cursor.next());
+        if (!op || op === "BI") throw Error("Unsupported content syntax");
+        if (["Tj", "TJ", "'", '"'].includes(op)) {
+          const parts =
+            operand instanceof PDFArray ? operand.asArray() : [operand];
+          const raw = [];
+          for (const part of parts) {
+            if (part instanceof PDFNumber) continue;
+            if (!(part instanceof PDFString || part instanceof PDFHexString))
+              throw Error("Invalid text operand");
+            for (const b of part.asBytes()) raw.push(b);
+          }
+          const prev = runs.at(-1);
+          const adjacent =
+            prev?.index === index &&
+            data
+              .subarray(prev.end, start)
+              .every((b) => [0, 9, 10, 12, 13, 32].includes(b));
+          runs.push({ adjacent, index, start, end: cursor.offset(), op, raw });
+        }
+        operand = null;
+      }
+      if (cursor.offset() <= pos) throw Error("Invalid PDF content");
+    }
+  }
+  return runs;
+}
+const compact = (s) => s.normalize("NFKC").replace(/\s/g, "");
+const hex = (v, len) =>
+  Number(v)
+    .toString(16)
+    .padStart(len * 2, "0");
+function mapFont(font, len) {
+  const map = new Map();
+  // A subset's Unicode table may map codes with no embedded outline.
+  const subset = /^[A-Z]{6}\+/.test(font.name);
+  for (const [code, u] of Object.entries(font.toUnicode?._map || {})) {
+    if (typeof u !== "string" || +code >= 256 ** len || !u) continue;
+    if (subset && font.toFontChar?.[code] === undefined) continue;
+    if (!map.has(u)) map.set(u, hex(code, len));
+  }
+  return map;
+}
+export async function indexText(source, page, content) {
+  const runs = scan(source);
+  const list = await page.getOperatorList({
+    annotationMode: AnnotationMode.DISABLE,
+  });
+  const stack = [],
+    maps = new Map(),
+    all = [];
+  let state = { rise: 0, scale: 1 },
+    depth = 0,
+    i = 0,
+    total = 0;
+  for (const [j, op] of list.fnArray.entries()) {
+    const args = list.argsArray[j];
+    if (op === OPS.paintFormXObjectBegin) {
+      depth++;
+      stack.push({ ...state });
+    }
+    if (op === OPS.paintFormXObjectEnd) {
+      depth--;
+      state = stack.pop();
+    }
+    if (op === OPS.save) stack.push({ ...state });
+    if (op === OPS.restore) state = stack.pop() || state;
+    if (op === OPS.setFont) [state.name, state.size] = args;
+    if (op === OPS.setTextRise) state.rise = args[0];
+    if (op === OPS.setHScale) state.scale = args[0] / 100;
+    if (op !== OPS.showText) continue;
+    const glyphs = args[0].filter((g) => typeof g === "object" && g);
+    const str = glyphs.map((g) => g.unicode).join("");
+    const run = depth ? null : runs[i++];
+    const begin = total;
+    total += compact(str).length;
+    if (!total || begin === total) continue;
+    const entry = { begin, end: total, str, name: state.name };
+    all.push(entry);
+    if (!run || !["Tj", "TJ"].includes(run.op) || !state.size || !state.scale)
+      continue;
+    const font = page.commonObjs.get(state.name);
+    const len = run.raw.length / glyphs.length;
+    if (![1, 2].includes(len) || font.vertical || font.isType3Font) continue;
+    const key = state.name + "/" + len;
+    if (!maps.has(key)) maps.set(key, mapFont(font, len));
+    const map = maps.get(key);
+    let valid = true;
+    for (const [k, g] of glyphs.entries()) {
+      const code =
+        len === 1 ? run.raw[k] : run.raw[k * 2] * 256 + run.raw[k * 2 + 1];
+      if (code !== g.originalCharCode) {
+        valid = false;
+        break;
+      }
+      map.set(g.unicode, hex(code, len));
+    }
+    if (valid)
+      entry.native = {
+        ...state,
+        run,
+        len,
+        map,
+        label: font.name,
+        parts: args[0],
+      };
+  }
+  const result = new Map();
+  if (i !== runs.length) return result;
+  // Require exact alignment between extracted text and drawing instructions.
+  let offset = 0,
+    j = 0;
+  for (const t of content.items) {
+    if (!t.str) continue;
+    const s = compact(t.str);
+    if (!s) continue;
+    const start = offset;
+    offset += s.length;
+    while (all[j]?.end <= start) j++;
+    const group = [];
+    for (let k = j; all[k]?.begin < offset; k++) group.push(all[k]);
+    if (
+      group[0]?.begin !== start ||
+      group.at(-1)?.end !== offset ||
+      group.some((g) => !g.native || g.name !== t.fontName)
+    )
+      continue;
+    if (compact(group.map((g) => g.str).join("")) !== s) continue;
+    // Don't merge separately positioned or styled runs into a single replacement.
+    const first = group[0].native;
+    if (group.length === 1) result.set(t, first);
+    else if (
+      group.every(
+        (g, k) =>
+          g.native.map === first.map &&
+          (!k ||
+            (g.native.run.adjacent &&
+              runs.indexOf(g.native.run) ===
+                runs.indexOf(group[k - 1].native.run) + 1)),
+      )
+    ) {
+      result.set(t, {
+        ...first,
+        run: { ...first.run, end: group.at(-1).native.run.end },
+        parts: group.flatMap((g) => g.native.parts),
+      });
+    }
+  }
+  return result;
+}
+const decimal = (x) => String(+x.toFixed(5));
+export function replacement(hit, edit) {
+  const { map, parts, size, rise, len } = hit.native;
+  const dx = ((edit.x - hit.x) * 1000) / hit.horizontal;
+  const dy = ((hit.y - edit.y) * size) / hit.size;
+  if (edit.deleted) return "[] TJ";
+  if (/[\r\n]/.test(edit.text))
+    throw Error("Edit one line at a time to keep the original layout.");
+  let body = "";
+  if (hit.text === edit.text)
+    body = parts
+      .map((g) =>
+        typeof g === "number"
+          ? decimal(g)
+          : "<" + hex(g.originalCharCode, len) + ">",
+      )
+      .join(" ");
+  else {
+    const chars = Array.from(edit.text),
+      old = Array.from(hit.text);
+    const adjustments = new Map();
+    let count = 0;
+    for (const p of parts) {
+      if (typeof p === "number")
+        adjustments.set(count, (adjustments.get(count) || 0) + p);
+      else count += Array.from(p.unicode).length;
+    }
+    for (const [k, c] of chars.entries()) {
+      const code = map.get(c);
+      if (!code)
+        throw Error(
+          "The original font cannot encode “" +
+            c +
+            "”. Choose another character.",
+        );
+      if (adjustments.has(k) && chars[k - 1] === old[k - 1] && c === old[k])
+        body += " " + decimal(adjustments.get(k)) + " ";
+      body += "<" + code + ">";
+    }
+  }
+  body = body.replaceAll("><", "");
+  const show =
+    "[" +
+    (dx ? decimal(-dx) + " " : "") +
+    body +
+    (dx ? " " + decimal(dx) : "") +
+    "] TJ";
+  return dy
+    ? decimal(rise + dy) + " Ts " + show + " " + decimal(rise) + " Ts"
+    : show;
+}
+export function rewrite(page, hits, edits) {
+  const ctx = page.doc.context,
+    refs = streams(page),
+    changes = new Map();
+  for (const o of edits) {
+    const h = hits.find((h) => h.id === o.id),
+      run = h.native.run;
+    if (!changes.has(run.index)) changes.set(run.index, []);
+    changes.get(run.index).push({ ...run, value: replacement(h, o) });
+  }
+  for (const [index, list] of changes) {
+    const ref = refs[index],
+      stream = ctx.lookup(ref);
+    const data = decodePDFRawStream(stream).decode();
+    let pos = 0;
+    const chunks = [];
+    for (const { start, end, value } of list.sort(
+      (a, b) => a.start - b.start,
+    )) {
+      chunks.push(
+        data.subarray(pos, start),
+        new TextEncoder().encode(" " + value + " "),
+      );
+      pos = end;
+    }
+    chunks.push(data.subarray(pos));
+    const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+    pos = 0;
+    for (const c of chunks) {
+      out.set(c, pos);
+      pos += c.length;
+    }
+    const updated = ctx.flateStream(out);
+    const shared = page.doc
+      .getPages()
+      .some((p) => p !== page && streams(p).includes(ref));
+    if (shared || refs.indexOf(ref) !== refs.lastIndexOf(ref)) {
+      refs[index] = ctx.register(updated);
+      page.node.set(PDFName.of("Contents"), ctx.obj(refs));
+    } else ctx.assign(ref, updated);
+  }
+}

@@ -22,7 +22,7 @@ try {
   await p.screenshot({ type: "png", path: "start.local" });
   await p.click("#sample");
   await p.waitForSelector(".hit");
-  const hit = p.locator(".hit").nth(2);
+  const hit = p.locator(".hit").nth(3);
   await hit.hover();
   await p.mouse.down();
   await p.waitForTimeout(510);
@@ -62,6 +62,13 @@ try {
   const download = p.waitForEvent("download");
   await p.click("#download");
   const data = await readFile(await (await download).path());
+  await checkText(
+    data,
+    "Project agreement",
+    "Prepared for Taylor",
+    "Helvetica-Bold",
+    36,
+  );
   assert.equal((await PDFDocument.load(data)).getPageCount(), 1);
   await p.setViewportSize({ width: 390, height: 844 });
   await p.reload();
@@ -72,11 +79,75 @@ try {
   });
   await p.waitForSelector(".hit");
   await p.screenshot({ type: "png", path: "mobile.local" });
+
+  const reopened = p.locator(".hit").nth(3);
+  await reopened.hover();
+  await p.mouse.down();
+  await p.waitForTimeout(500);
+  await p.mouse.up();
+  assert.equal(await p.inputValue("#value"), "Prepared for Taylor");
+  await p.fill("#value", "Missing 🪐");
+  await p.click("#form .primary");
+  assert.match(await p.textContent("#warning"), /cannot encode/);
+  await p.click("#erase");
+  const deleted = p.waitForEvent("download");
+  await p.click("#download");
+  const removed = await readFile(await (await deleted).path());
+  await checkText(
+    removed,
+    "Prepared for Taylor",
+    "Prepared for Alex Morgan",
+    "Helvetica",
+    16,
+  );
   await p.tap("#settings");
   await p.selectOption("#mode", "dark");
   assert(await p.locator("html.dark").count());
+  if (process.env.EMBEDDED_TEST) {
+    await p.reload();
+    await p.setInputFiles("#pdf", {
+      name: "test.pdf",
+      mimeType: "application/pdf",
+      buffer: await readFile(process.env.EMBEDDED_TEST),
+    });
+    const first = p.locator(".hit").first();
+    await first.hover();
+    await p.mouse.down();
+    await p.waitForTimeout(500);
+    await p.mouse.up();
+    await p.fill("#value", "Updated heading");
+    await p.click("#form .primary");
+    console.log(await p.textContent("#warning"));
+    const saved = p.waitForEvent("download");
+    await p.click("#download");
+    const result = await readFile(await (await saved).path());
+    await checkText(result, "Sample heading", "Updated heading", "Georgia", 27);
+    await p.waitForTimeout(500);
+    await p.screenshot({ type: "png", path: "embedded-preview.local" });
+  }
   console.log("passed");
 } finally {
   await browser.close();
   await server.close();
+}
+
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+async function checkText(data, before, after, font, size) {
+  const file = await getDocument({
+    data: new Uint8Array(data),
+    useSystemFonts: true,
+    fontExtraProperties: true,
+  }).promise;
+  try {
+    const page = await file.getPage(1);
+    await page.getOperatorList();
+    const { items } = await page.getTextContent();
+    assert(!items.some((t) => t.str.includes(before)));
+    const hit = items.find((t) => t.str === after);
+    assert(hit, JSON.stringify(items.map((t) => t.str)));
+    assert.equal(hit.transform[0], size);
+    assert(page.commonObjs.get(hit.fontName).name.includes(font));
+  } finally {
+    await file.destroy();
+  }
 }

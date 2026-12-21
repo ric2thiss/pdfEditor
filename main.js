@@ -1,3 +1,7 @@
+import { indexText, replacement, rewrite } from "./native.js";
+let source,
+  revision = 0,
+  previewKey;
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import {
@@ -203,6 +207,7 @@ async function openFile(file) {
   busy = true;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
+    source = await PDFDocument.load(bytes.slice());
     doc = await reader.getDocument({
       data: bytes.slice(),
       fontExtraProperties: true,
@@ -239,6 +244,14 @@ async function render(num) {
   if (!pages.has(num)) {
     const content = await page.getTextContent(),
       hits = [];
+    const mapping = await indexText(
+      source.getPage(num - 1),
+      page,
+      content,
+    ).catch((e) => {
+      console.warn(e);
+      return new Map();
+    });
     for (const t of content.items) {
       if (!t.str?.trim()) continue;
       const [a, b, c, d, x, y] = reader.Util.transform(
@@ -273,6 +286,8 @@ async function render(num) {
         id: num + "-" + hits.length,
         n,
         text: t.str,
+        native: mapping.get(t),
+        horizontal: a,
         x,
         y: top,
         w: t.width * view.scale,
@@ -303,6 +318,8 @@ async function render(num) {
   n = num;
   selected = null;
   ratio = 1;
+  previewKey = "";
+  revision++;
   canvas.id = "paper";
   $("paper").replaceWith(canvas);
   $("number").textContent = n + " / " + doc.numPages;
@@ -369,6 +386,14 @@ function textCanvas(obj) {
   return { canvas, w: width, h: height };
 }
 function fit(obj) {
+  if (obj.original)
+    return {
+      ...obj,
+      w:
+        obj.text === current().hits.find((h) => h.id === obj.id).text
+          ? obj.w
+          : textCanvas(obj).w,
+    };
   const { width, height } = pages.get(obj.n).view;
   if (obj.text) {
     const { w, h } = textCanvas(obj);
@@ -412,29 +437,30 @@ function paint() {
   }
   for (const h of current().hits) {
     const modified = local.find((i) => i.id === h.id);
-    if (modified) {
-      box(h, "mask").style.background = modified.bg;
-      continue;
-    }
+    if (modified) continue;
     bind(box(h, "hit"), h, true);
   }
   for (const o of local) {
     if (o.deleted) continue;
     const el = box(o, "item");
-    el.append(
-      o.text
-        ? textCanvas(o).canvas
-        : Object.assign(new Image(), { src: o.src }),
-    );
+    if (!o.original)
+      el.append(
+        o.text
+          ? textCanvas(o).canvas
+          : Object.assign(new Image(), { src: o.src }),
+      );
     bind(el, o, false);
     if (o.id === selected?.id) el.classList.add("selected");
   }
   controls();
+  refresh(local.filter((o) => o.original));
 }
 function controls() {
   $("properties").hidden = !selected;
   if (!selected) return;
   for (const id of ["family", "ink", "edit"]) $(id).hidden = !selected.text;
+  for (const id of ["family", "ink", "size"])
+    $(id).hidden = !!selected.original || (!selected.text && id !== "size");
   $("size").max = selected.text ? 120 : Math.ceil(current().view.width);
   $("size").value = Math.round(selected.text ? selected.size : selected.w);
   if (selected.text) {
@@ -446,17 +472,49 @@ function controls() {
     $("ink").value = selected.ink;
   }
 }
-function original(h) {
-  const canvas = $("paper"),
-    k = canvas.width / current().view.width;
-  const data = canvas
-    .getContext("2d")
-    .getImageData(Math.max(0, h.x * k - 2), h.y * k, 1, 1).data;
-  return {
-    ...h,
-    bg: "rgb(" + Array.from(data.slice(0, 3)).join(",") + ")",
-    original: true,
-  };
+
+async function refresh(edits) {
+  const key = JSON.stringify(
+    edits.map((o) => [o.id, o.x, o.y, o.text, o.deleted]),
+  );
+  if (key === previewKey || (!edits.length && !previewKey)) return;
+  previewKey = key;
+  const token = ++revision,
+    num = n,
+    { view, hits } = current();
+  let temp;
+  try {
+    let pdf = doc;
+    if (edits.length) {
+      const output = await PDFDocument.load(bytes.slice());
+      rewrite(output.getPage(num - 1), hits, edits);
+      temp = await reader.getDocument({
+        data: await output.save(),
+        useSystemFonts: true,
+        isEvalSupported: false,
+      }).promise;
+      pdf = temp;
+    }
+    if (token !== revision) return;
+    const page = await pdf.getPage(num),
+      viewport = page.getViewport({
+        scale: Math.min(2.5, Math.sqrt(10000000 / (view.width * view.height))),
+      });
+    const canvas = surface(viewport.width, viewport.height);
+    await page.render({ canvas, viewport }).promise;
+    if (token === revision) {
+      canvas.id = "paper";
+      $("paper").replaceWith(canvas);
+    }
+  } catch (e) {
+    console.error(e);
+    if (token === revision) {
+      previewKey = null;
+      toast("Could not preview this change. Undo and try again.");
+    }
+  } finally {
+    await temp?.destroy();
+  }
 }
 function bind(el, o, existing) {
   el.onpointerdown = (e) => {
@@ -487,7 +545,8 @@ function bind(el, o, existing) {
       }
       moved = true;
       target = fit({ ...o, x: o.x + dx / scale, y: o.y + dy / scale });
-      if (existing && !el.firstChild) el.append(textCanvas(o).canvas);
+      if ((existing || o.original) && !el.firstChild)
+        el.append(textCanvas(o).canvas);
       position(el, target);
     };
     el.onpointercancel = () => {
@@ -500,11 +559,14 @@ function bind(el, o, existing) {
         toast("Hold text briefly, then release to edit or drag to move.");
         return;
       }
-      const base = existing ? original(o) : o;
+      if (existing && !o.native) {
+        paint();
+        toast("This text cannot be safely edited in its original font.");
+        return;
+      }
+      const base = existing ? { ...o, original: true } : o;
       if (moved) {
         change(fit({ ...base, x: target.x, y: target.y }));
-        if (existing)
-          toast("The original text remains searchable. This is not redaction.");
       } else if (existing) {
         el.classList.remove("selected");
         write(base);
@@ -531,7 +593,10 @@ function center() {
 }
 function write(o) {
   pending = o;
-  warning.hidden = !o.original;
+  $("warning").hidden = !o.original;
+  if (o.original)
+    $("warning").textContent =
+      "Original font · " + o.native.label + " · " + o.size.toFixed(1) + " pt";
   erase.hidden = !o.text;
   $("value").value = o.text;
   $("writing").querySelector("h2").textContent = o.text
@@ -563,6 +628,17 @@ $("form").onsubmit = (e) => {
   e.preventDefault();
   if (!$("value").value.trim()) return;
   let o = { ...pending, text: $("value").value };
+  if (o.original) {
+    try {
+      replacement(
+        current().hits.find((h) => h.id === o.id),
+        o,
+      );
+    } catch (e) {
+      $("warning").textContent = e.message;
+      return;
+    }
+  }
   if (!pending.text) {
     const { w, h } = textCanvas(o);
     o.x -= w / 2;
@@ -704,15 +780,13 @@ async function exportFile(share) {
           rotate: degrees(view.rotation),
         };
       }
-      for (const o of local.filter((i) => i.original)) {
-        const h = hits.find((h) => h.id === o.id),
-          c = surface(1, 1),
-          ctx = c.getContext("2d");
-        ctx.fillStyle = o.bg;
-        ctx.fillRect(0, 0, 1, 1);
-        page.drawImage(await output.embedPng(c.toDataURL()), location(h));
-      }
-      for (const o of local.filter((i) => !i.deleted)) {
+
+      rewrite(
+        page,
+        hits,
+        local.filter((i) => i.original),
+      );
+      for (const o of local.filter((i) => !i.original && !i.deleted)) {
         page.drawImage(
           await output.embedPng(o.src || textCanvas(o).canvas.toDataURL()),
           location(o),
