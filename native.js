@@ -21,17 +21,20 @@ function streams(page) {
 function scan(page) {
   const ctx = page.doc.context,
     runs = [];
+  let resource;
+  const resources = [];
   for (const [index, ref] of streams(page).entries()) {
     const data = decodePDFRawStream(ctx.lookup(ref)).decode();
     const parser = PDFObjectParser.forBytes(data, ctx),
       cursor = parser.bytes;
-    let operand, start;
+    let operand, start, previous;
     while (!cursor.done()) {
       parser.skipWhitespaceAndComments();
       if (cursor.done()) break;
       const pos = cursor.offset();
       const c = String.fromCharCode(cursor.peek());
       if (/[+\-.0-9/(<\[]/.test(c)) {
+        previous = operand;
         start = pos;
         operand = parser.parseObject();
       } else {
@@ -44,6 +47,10 @@ function scan(page) {
         )
           op += String.fromCharCode(cursor.next());
         if (!op || op === "BI") throw Error("Unsupported content syntax");
+        if (op === "q") resources.push(resource);
+        if (op === "Q") resource = resources.pop();
+        if (op === "Tf")
+          resource = previous instanceof PDFName ? previous : undefined;
         if (["Tj", "TJ", "'", '"'].includes(op)) {
           const parts =
             operand instanceof PDFArray ? operand.asArray() : [operand];
@@ -60,7 +67,15 @@ function scan(page) {
             data
               .subarray(prev.end, start)
               .every((b) => [0, 9, 10, 12, 13, 32].includes(b));
-          runs.push({ adjacent, index, start, end: cursor.offset(), op, raw });
+          runs.push({
+            resource,
+            adjacent,
+            index,
+            start,
+            end: cursor.offset(),
+            op,
+            raw,
+          });
         }
         operand = null;
       }

@@ -18,7 +18,7 @@ try {
     if (m.type() === "warning" || m.type() === "error")
       console.log(m.text().slice(0, 200));
   });
-  await p.goto(server.resolvedUrls.local[0]);
+  await p.goto(process.env.TEST_URL || server.resolvedUrls.local[0]);
   await p.screenshot({ type: "png", path: "start.local" });
   await p.click("#sample");
   await p.waitForSelector(".hit");
@@ -33,6 +33,8 @@ try {
   await p.fill("#value", "Hello");
   await p.click("#form .primary");
   const added = p.locator(".selected");
+  await added.waitFor();
+  assert.equal(await p.inputValue("#family"), "pdf");
   const before = await added.boundingBox();
   await added.hover();
   await p.mouse.down();
@@ -41,6 +43,22 @@ try {
   assert((await added.boundingBox()).x > before.x);
   await p.click("#undo");
   await p.click("#redo");
+
+  await p.click("#add");
+  await p.fill("#value", "New title\nLine two");
+  await p.click("#form .primary");
+  await p.selectOption("#family", "Lora");
+  await p.waitForFunction(() =>
+    [...document.fonts].some(
+      (f) => f.family === "Lora" && f.status === "loaded",
+    ),
+  );
+  await p.fill("#size", "21");
+  await p.locator("#size").blur();
+  await p.locator("#ink").evaluate((el) => {
+    el.value = "#cc3366";
+    el.dispatchEvent(new Event("change"));
+  });
   await p.click("#sign");
   let r = await p.locator("#pad").boundingBox();
   await p.mouse.move(r.x + 30, r.y + 50);
@@ -55,7 +73,7 @@ try {
     buffer: await p.screenshot(),
   });
   await p.waitForFunction(
-    () => document.querySelectorAll(".item").length === 4,
+    () => document.querySelectorAll(".item").length === 5,
   );
   await p.click("#undo");
   await p.screenshot({ type: "png", path: "edit.local" });
@@ -69,6 +87,10 @@ try {
     "Helvetica-Bold",
     36,
   );
+
+  await checkText(data, "Project agreement", "Hello", "Helvetica", 14);
+  await checkText(data, "Project agreement", "New title", "Lora", 21);
+  await checkText(data, "Project agreement", "Line two", "Lora", 21);
   assert.equal((await PDFDocument.load(data)).getPageCount(), 1);
   await p.setViewportSize({ width: 390, height: 844 });
   await p.reload();
@@ -100,6 +122,27 @@ try {
     "Helvetica",
     16,
   );
+
+  await p.tap("#selectText");
+  const title = p.getByText("New title", { exact: true });
+  await title.selectText();
+  assert.equal(
+    await p.evaluate(() => window.getSelection().toString()),
+    "New title",
+  );
+  await p.tap("#selectText");
+  const addedAgain = p.locator(".hit").filter({ hasText: "New title" });
+  await addedAgain.hover();
+  await p.mouse.down();
+  await p.waitForTimeout(520);
+  await p.mouse.up();
+  assert.equal(await p.inputValue("#value"), "New title");
+  await p.fill("#value", "Résumé 2027");
+  await p.click("#form .primary");
+  const savedAgain = p.waitForEvent("download");
+  await p.click("#download");
+  const edited = await readFile(await (await savedAgain).path());
+  await checkText(edited, "New title", "Résumé 2027", "Lora", 21);
   await p.tap("#settings");
   await p.selectOption("#mode", "dark");
   assert(await p.locator("html.dark").count());
@@ -131,7 +174,7 @@ try {
   await server.close();
 }
 
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 async function checkText(data, before, after, font, size) {
   const file = await getDocument({
     data: new Uint8Array(data),
@@ -140,7 +183,24 @@ async function checkText(data, before, after, font, size) {
   }).promise;
   try {
     const page = await file.getPage(1);
-    await page.getOperatorList();
+
+    const ops = await page.getOperatorList();
+    if (font === "Lora") {
+      let color,
+        found = false;
+      for (const [i, op] of ops.fnArray.entries()) {
+        const args = ops.argsArray[i];
+        if (op === OPS.setFillRGBColor) color = args[0];
+        if (
+          op === OPS.showText &&
+          args[0].map((g) => g.unicode || "").join("") === after
+        ) {
+          assert.equal(color, "#cc3366");
+          found = true;
+        }
+      }
+      assert(found);
+    }
     const { items } = await page.getTextContent();
     assert(!items.some((t) => t.str.includes(before)));
     const hit = items.find((t) => t.str === after);

@@ -357,3 +357,32 @@ output {
     max-width: 108px;
   }
 }
+.selectable {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: transparent;
+  white-space: pre;
+  transform-origin: left top;
+  pointer-events: none;
+}
+.selecting .selectable {
+  pointer-events: auto;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+.selecting .hit,
+.selecting .item {
+  touch-action: auto;
+  cursor: default;
+  outline: none;
+}
+.selectable::selection {
+  background: #6da4fb77;
+  color: transparent;
+}
+#selectText[aria-pressed="true"] {
+  background: var(--soft);
+}

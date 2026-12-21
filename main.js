@@ -1,3 +1,4 @@
+import { choices, loadFace, canReuse, textWriter } from "./added.js";
 import { indexText, replacement, rewrite } from "./native.js";
 let source,
   revision = 0,
@@ -129,6 +130,7 @@ function checkpoint() {
   items = items.slice();
 }
 function change(obj) {
+  if (selecting) $("selectText").click();
   checkpoint();
   items = items.filter((i) => i.id !== obj.id).concat(obj);
   selected = obj;
@@ -307,12 +309,13 @@ async function render(num) {
         h.font + "-" + h.size,
         (counts.get(h.font + "-" + h.size) || 0) + h.text.length,
       );
-    const common = hits
+    const ranked = hits
       .slice()
       .sort(
         (a, b) =>
           counts.get(b.font + "-" + b.size) - counts.get(a.font + "-" + a.size),
-      )[0];
+      );
+    const common = ranked.find((h) => h.native?.run.resource) || ranked[0];
     pages.set(num, { view, hits, common });
   }
   n = num;
@@ -423,6 +426,35 @@ function position(el, o) {
     height: o.h * scale + "px",
   });
 }
+
+let selecting = false;
+click("selectText", () => {
+  selecting = !selecting;
+  selected = null;
+  $("page").classList.toggle("selecting", selecting);
+  $("selectText").textContent = selecting ? "Done" : "Select";
+  $("selectText").setAttribute("aria-pressed", String(selecting));
+  window.getSelection()?.removeAllRanges();
+  paint();
+});
+const selectionMeasure = surface(1, 1).getContext("2d");
+function textLayer(el, o) {
+  const span = document.createElement("span");
+  span.textContent = o.text;
+  span.className = "selectable";
+  const font = o.italic + o.weight + o.size * scale + "px " + o.font;
+  selectionMeasure.font = font;
+  const width = selectionMeasure.measureText(o.text).width;
+  Object.assign(span.style, {
+    font,
+    lineHeight: o.text.includes("\n") ? "1.25" : "1",
+    transform:
+      width && !o.text.includes("\n")
+        ? "scaleX(" + (o.w * scale) / width + ")"
+        : "none",
+  });
+  el.append(span);
+}
 function paint() {
   layer.replaceChildren();
   $("undo").disabled = !past.length;
@@ -438,7 +470,9 @@ function paint() {
   for (const h of current().hits) {
     const modified = local.find((i) => i.id === h.id);
     if (modified) continue;
-    bind(box(h, "hit"), h, true);
+    const hit = box(h, "hit");
+    textLayer(hit, h);
+    if (!selecting) bind(hit, h, true);
   }
   for (const o of local) {
     if (o.deleted) continue;
@@ -449,7 +483,8 @@ function paint() {
           ? textCanvas(o).canvas
           : Object.assign(new Image(), { src: o.src }),
       );
-    bind(el, o, false);
+    if (o.text) textLayer(el, o);
+    if (!selecting) bind(el, o, false);
     if (o.id === selected?.id) el.classList.add("selected");
   }
   controls();
@@ -465,8 +500,10 @@ function controls() {
   $("size").value = Math.round(selected.text ? selected.size : selected.w);
   if (selected.text) {
     $("family").replaceChildren(
-      new Option("PDF · " + selected.base, "pdf"),
-      ...families.map((f) => new Option(f, f)),
+      ...(canReuse(selected.native, selected.text)
+        ? [new Option("PDF · " + selected.native.label, "pdf")]
+        : []),
+      ...choices.map((f) => new Option(f, f)),
     );
     $("family").value = selected.choice || "pdf";
     $("ink").value = selected.ink;
@@ -545,7 +582,7 @@ function bind(el, o, existing) {
       }
       moved = true;
       target = fit({ ...o, x: o.x + dx / scale, y: o.y + dy / scale });
-      if ((existing || o.original) && !el.firstChild)
+      if ((existing || o.original) && !el.querySelector("canvas"))
         el.append(textCanvas(o).canvas);
       position(el, target);
     };
@@ -624,7 +661,7 @@ click("add", () => {
     ink: "#111111",
   });
 });
-$("form").onsubmit = (e) => {
+$("form").onsubmit = async (e) => {
   e.preventDefault();
   if (!$("value").value.trim()) return;
   let o = { ...pending, text: $("value").value };
@@ -638,6 +675,24 @@ $("form").onsubmit = (e) => {
       $("warning").textContent = e.message;
       return;
     }
+  }
+
+  if (
+    !o.original &&
+    (!o.choice || o.choice === "pdf") &&
+    !canReuse(o.native, o.text)
+  ) {
+    const choice = choices[Math.max(0, families.indexOf(o.base))];
+    try {
+      await loadFace(choice);
+    } catch {
+      $("warning").hidden = false;
+      $("warning").textContent = "Unable to load the font. Try again.";
+      return;
+    }
+    o = { ...o, choice, font: choice, weight: "", italic: "" };
+    if (o.native)
+      toast("Document font unavailable for this text. Using " + choice + ".");
   }
   if (!pending.text) {
     const { w, h } = textCanvas(o);
@@ -660,9 +715,21 @@ click("remove", () => {
   selected = null;
   paint();
 });
-$("family").onchange = (e) => {
+$("family").onchange = async (e) => {
+  const target = selected;
   const choice = e.target.value,
     h = current().hits.find((h) => h.id === selected.id) || current().common;
+
+  if (choice !== "pdf") {
+    try {
+      await loadFace(choice);
+    } catch {
+      toast("Could not load font.");
+      controls();
+      return;
+    }
+  }
+  if (target !== selected || choice !== $("family").value) return;
   change(
     fit({
       ...selected,
@@ -767,6 +834,7 @@ async function exportFile(share) {
   busy = true;
   try {
     const output = await PDFDocument.load(bytes.slice());
+    const writeText = textWriter(output);
     for (const [num, { view, hits }] of pages) {
       const page = output.getPage(num - 1),
         local = items.filter((i) => i.n === num);
@@ -787,10 +855,8 @@ async function exportFile(share) {
         local.filter((i) => i.original),
       );
       for (const o of local.filter((i) => !i.original && !i.deleted)) {
-        page.drawImage(
-          await output.embedPng(o.src || textCanvas(o).canvas.toDataURL()),
-          location(o),
-        );
+        if (o.text) await writeText(page, view, o);
+        else page.drawImage(await output.embedPng(o.src), location(o));
       }
     }
     const file = new File(
@@ -815,7 +881,11 @@ async function exportFile(share) {
     else toast("Edited PDF ready.");
   } catch (e) {
     console.error(e);
-    toast("Export failed. Check whether the PDF is protected.");
+    toast(
+      e instanceof RangeError
+        ? e.message
+        : "Export failed. Check whether the PDF is protected.",
+    );
   } finally {
     busy = false;
   }
