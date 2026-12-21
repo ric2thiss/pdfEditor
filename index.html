@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <link rel="icon" href="/icon.svg" />
+    <title>Paperink — PDF editor</title>
+  </head>
+  <body>
+    <header>
+      <button id="home">
+        <svg width="33" height="34" viewBox="0 0 34 34">
+          <path
+            fill="currentColor"
+            d="M1 7 21 1v5L6 11v20l-5-2zm8 6 23-7-7 21-16 6zm5 4v8l8-9z"
+            fill-rule="evenodd"
+          /></svg
+        >Paperink
+      </button>
+      <span id="filename"></span>
+      <div id="exports" hidden>
+        <button id="mail" title="Email or share" aria-label="Email or share">
+          <i data-lucide="mail"></i></button
+        ><button class="primary" id="download" aria-label="Download PDF">
+          <i data-lucide="download"></i><span>Download</span>
+        </button>
+      </div>
+      <button id="settings" aria-label="Settings">
+        <i data-lucide="settings-2"></i><span>Settings</span>
+      </button>
+    </header>
+    <main id="start">
+      <section>
+        <h1>Edit your PDF</h1>
+        <p>
+          Add text, sign documents, and insert images right in your browser.
+        </p>
+        <div id="drop">
+          <svg
+            class="art"
+            viewBox="0 0 240 155"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <ellipse
+              cx="120"
+              cy="139"
+              rx="80"
+              ry="6"
+              fill="currentColor"
+              opacity=".07"
+              stroke="none"
+            />
+            <g transform="rotate(-14 110 80)">
+              <rect
+                x="62"
+                y="28"
+                width="86"
+                height="104"
+                rx="8"
+                fill="var(--soft)"
+              />
+              <path d="M71 40v80" stroke-dasharray="2 5" opacity=".3" />
+            </g>
+            <g transform="rotate(7 122 80)">
+              <path
+                d="M86 17h58l23 23v88q0 8-8 8H86q-8 0-8-8V25q0-8 8-8"
+                fill="currentColor"
+                transform="translate(2 3)"
+              />
+              <path
+                d="M86 17h58l23 23v88q0 8-8 8H86q-8 0-8-8V25q0-8 8-8"
+                fill="var(--panel)"
+              />
+              <path d="M144 17v16q0 7 7 7h16" fill="var(--soft)" />
+              <path d="M94 41h25" stroke-width="5" />
+              <path
+                d="M94 58h54M94 69h47M94 80h32"
+                opacity=".35"
+                stroke-width="3"
+              />
+              <path d="M93 116q26-38 16-17t6 4q-3 12 6 5t5 0l10-2" />
+            </g>
+            <g transform="rotate(42 171 78)">
+              <rect
+                x="162"
+                y="29"
+                width="18"
+                height="75"
+                rx="5"
+                fill="currentColor"
+              />
+              <path d="M163 102l8 20 8-20z" fill="var(--panel)" />
+              <path
+                d="M164 43h14m-11 6v44"
+                stroke="var(--panel)"
+                stroke-width="2"
+              />
+              <path d="M171 118v4" stroke-width="4" />
+            </g>
+            <path d="M39 38l-8-5m17-3-3-11m162 76v14m-7-7h14M37 98v9m-5-5h10" />
+            <path
+              d="M178 10q0 11 10 11-10 0-10 11 0-11-10-11 10 0 10-11"
+              fill="currentColor"
+            />
+          </svg>
+          <button class="primary" id="choose">
+            <i data-lucide="upload"></i>Choose PDF
+          </button>
+          <small>or drag and drop a PDF here</small>
+        </div>
+        <button id="sample">
+          <i data-lucide="file-text"></i>Try a sample PDF<i
+            data-lucide="arrow-up-right"
+          ></i>
+        </button>
+      </section>
+    </main>
+    <footer>
+      <i data-lucide="lock-keyhole"></i> Your files stay on your device
+    </footer>
+    <div id="editor" hidden>
+      <nav>
+        <button id="undo" aria-label="Undo"><i data-lucide="undo-2"></i></button
+        ><button id="redo" aria-label="Redo">
+          <i data-lucide="redo-2"></i></button
+        ><button id="add"><i data-lucide="type"></i>Text</button
+        ><button id="sign"><i data-lucide="signature"></i>Sign</button
+        ><button id="picture"><i data-lucide="image"></i>Image</button>
+      </nav>
+      <div id="properties" hidden>
+        <button id="edit">Edit</button
+        ><select id="family" aria-label="Font"></select
+        ><input
+          id="size"
+          title="Font size or image width"
+          type="number"
+          min="4"
+          max="120"
+          aria-label="Size"
+        /><input type="color" id="ink" aria-label="Text color" /><button
+          id="remove"
+          aria-label="Delete"
+        >
+          <i data-lucide="trash-2"></i>
+        </button>
+      </div>
+      <div id="workspace">
+        <div id="page">
+          <canvas id="paper"></canvas>
+          <div id="layer"></div>
+        </div>
+      </div>
+      <nav>
+        <button id="prev">‹</button><span id="number"></span
+        ><button id="next">›</button><button id="minus">−</button
+        ><button id="zoom">Fit</button><button id="plus">+</button>
+      </nav>
+    </div>
+    <input hidden type="file" id="pdf" accept=".pdf,application/pdf" /><input
+      hidden
+      type="file"
+      id="photo"
+      accept="image/*"
+    />
+    <dialog id="prefs">
+      <h2>Settings</h2>
+      <label
+        >Appearance<select id="mode">
+          <option value="auto">Default (system)</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select></label
+      ><label>Accent color<input type="color" id="accent" /></label>
+      <div>
+        <button id="reset">Reset</button
+        ><button class="primary" onclick="this.closest('dialog').close()">
+          Done
+        </button>
+      </div>
+    </dialog>
+    <dialog id="writing">
+      <form id="form">
+        <h2>Edit text</h2>
+        <small id="warning"
+          >Edits cover the original text, which remains searchable. Do not use
+          for redaction.</small
+        ><textarea
+          id="value"
+          required
+          rows="4"
+          placeholder="Enter text"
+        ></textarea>
+        <div>
+          <button type="button" onclick="this.closest('dialog').close()">
+            Cancel</button
+          ><button type="button" id="erase">Delete</button
+          ><button class="primary">Apply</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="signature">
+      <h2>Draw your signature</h2>
+      <canvas id="pad" width="900" height="360"></canvas>
+      <div>
+        <button onclick="this.closest('dialog').close()">Cancel</button
+        ><button id="clear">Clear</button
+        ><button class="primary" id="use">Insert</button>
+      </div>
+    </dialog>
+    <dialog id="send">
+      <h2>Email your PDF</h2>
+      <p>
+        Download your edited PDF, then attach it to the new email in your mail
+        app.
+      </p>
+      <div>
+        <button onclick="this.closest('dialog').close()">Close</button
+        ><a href="mailto:?subject=Edited%20PDF">Open email</a>
+      </div>
+    </dialog>
+    <output hidden id="notice"></output>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>
