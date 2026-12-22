@@ -727,6 +727,98 @@ try {
   } finally {
     await rotatedFile.destroy();
   }
+
+  await p.click("#background");
+  assert(await p.isChecked("#clearBg"));
+  await p.keyboard.press("Escape");
+  await p.reload();
+  await p.click("#sample");
+  await atPage("1 / 1");
+  await p
+    .locator(".hit")
+    .filter({ hasText: "Prepared for Alex Morgan" })
+    .click();
+  assert(await p.isVisible("#family"));
+  await p.selectOption("#family", "Lato");
+  await p.waitForSelector(".item.selected");
+  await p.fill("#size", "23");
+  await p.locator("#size").blur();
+  await p.click("#add");
+  await p.fill("#value", "Top layer");
+  await p.click("#form .primary");
+  await p.waitForSelector("#writing", { state: "hidden" });
+  const orderText = () =>
+    p.locator(".item:not(.nativeItem) .selectable").allTextContents();
+  for (const [command, index] of [
+    ["back", 0],
+    ["up", 1],
+    ["down", 0],
+    ["front", 1],
+    ["back", 0],
+  ]) {
+    await p.selectOption("#arrange", command);
+    assert.equal((await orderText())[index], "Top layer");
+  }
+  await p.click("#lock");
+  assert(await p.isDisabled("#remove"));
+  const locked = p.locator(".item.locked");
+  const pre = await locked.boundingBox();
+  await locked.hover();
+  await p.mouse.down();
+  await p.mouse.move(pre.x + 140, pre.y + 80, { steps: 4 });
+  await p.mouse.up();
+  await p.keyboard.press("Delete");
+  assert.equal((await locked.boundingBox()).x, pre.x);
+  await p.click("#save");
+  await p.fill("#projectName", "Locked layer test");
+  await p.click("#saveForm .primary");
+  await p.click("#returnHome");
+  await p
+    .locator("#drafts button")
+    .filter({ hasText: "Locked layer test" })
+    .click();
+  await locked.waitFor();
+  await p.click("#layers");
+  await p.locator("#layerList button").filter({ hasText: "Top layer" }).click();
+  await p.click("#lock");
+  assert(await p.isEnabled("#remove"));
+  const sampleInput = {
+    name: "first.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await incoming.save()),
+  };
+  await p.setInputFiles("#imports", [
+    sampleInput,
+    { ...sampleInput, name: "second.pdf" },
+  ]);
+  await p.waitForSelector("#importGrid canvas");
+  await p.locator("#importGrid button").nth(3).click();
+  await p.click("#confirmImport");
+  await atPage("2 / 2");
+  const subsetEvent = p.waitForEvent("download");
+  await p.click("#download");
+  const pickedFile = await getDocument({
+    data: new Uint8Array(await readFile(await (await subsetEvent).path())),
+    useSystemFonts: true,
+  }).promise;
+  assert.equal(pickedFile.numPages, 2);
+  const topText = (
+    await (await pickedFile.getPage(1)).getTextContent()
+  ).items.map((t) => t.str);
+  assert(
+    topText.includes("Top layer") &&
+      topText.includes("Prepared for Alex Morgan"),
+    JSON.stringify(topText),
+  );
+  assert(
+    topText.indexOf("Top layer") < topText.indexOf("Prepared for Alex Morgan"),
+  );
+  const importedText = (
+    await (await pickedFile.getPage(2)).getTextContent()
+  ).items.map((t) => t.str);
+  assert(importedText.includes("Imported B"));
+  assert(!importedText.includes("Imported A"));
+  await pickedFile.destroy();
   console.log("passed");
 } finally {
   await browser.close();

@@ -32,9 +32,13 @@ Compress compares the current PDF export with a light, balanced or strong compre
 
 ## Merging PDFs
 
+Use Insert from PDF (7) to preview one or more unlocked PDFs. Select thumbnails to insert just those pages after the current page, in the order shown.
+
 With a PDF open, choose Merge PDF (J) to append another unlocked PDF. Organize opens automatically. Drag pages into position and choose Done. Save keeps the editable project in this browser. Download exports the combined PDF.
 
 ## Editing
+
+Click supported text to show font, size, color and editing controls. Select a photo for Crop, Resize and Remove background. Layers (6) lists editable elements from front to back. Position changes their stacking order. Lock (9) protects the selection until you unlock it. Layer order and locks persist in editable projects. Original PDF content forms the base. Reformatting or repositioning supported original content in the stack converts it to an editable overlay.
 
 Select a photo or shape to drag its corners or turn the rotation handle. Hold Shift to snap to 15-degree steps. Crop opens an adjustable frame with eight handles. Drag the frame to reposition it, then press Enter to apply. Cropping an embedded photo creates an editable raster copy.
 

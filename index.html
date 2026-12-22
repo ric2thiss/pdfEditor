@@ -176,6 +176,14 @@
         <button id="paste" disabled>Paste</button>
         <button id="returnHome">Home</button
         ><button id="insertPage">+ Add page</button
+        ><button id="importPages">Insert from PDF</button
+        ><input
+          hidden
+          multiple
+          id="imports"
+          type="file"
+          accept=".pdf,application/pdf"
+        /><button id="layers">Layers</button
         ><button id="merge">Merge PDF</button
         ><button id="split">Split PDF</button
         ><button id="compress">Compress</button
@@ -214,6 +222,15 @@
         <button id="doneDraw">Done</button>
       </nav>
       <div id="properties" hidden>
+        <button id="background">Remove background</button>
+        <button id="lock">Lock</button>
+        <select id="arrange" aria-label="Arrange layers">
+          <option value="">Position</option>
+          <option value="front">Bring to front</option>
+          <option value="up">Move forward</option>
+          <option value="down">Move backward</option>
+          <option value="back">Send to back</option>
+        </select>
         <button id="copy">Copy</button><button id="duplicate">Duplicate</button
         ><button id="group">Group</button><button id="resize">Resize</button
         ><button id="edit">Edit</button
@@ -316,6 +333,20 @@
           ><button class="primary">Show pages</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="layerDialog">
+      <h2>Layers</h2>
+      <small>Front to back · Select an element to edit or unlock it.</small>
+      <article id="layerList"></article>
+      <button onclick="this.closest('dialog').close()">Close</button>
+    </dialog>
+    <dialog id="importDialog">
+      <header>
+        <strong>Insert pages</strong><button id="cancelImport">Cancel</button
+        ><button class="primary" id="confirmImport" disabled>Insert</button>
+      </header>
+      <p id="importStatus"></p>
+      <article id="importGrid"></article>
     </dialog>
     <dialog id="overview">
       <div>

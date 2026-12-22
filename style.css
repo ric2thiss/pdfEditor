@@ -998,3 +998,89 @@ nav button[aria-pressed="true"],
   height: 20px;
   width: 6px;
 }
+#layer .item.selected {
+  z-index: 1;
+}
+#layer .nativeItem {
+  z-index: 0;
+}
+#layer .locked {
+  cursor: not-allowed;
+}
+#layer .locked.selected {
+  outline: 2px dashed #bd772e;
+}
+#properties #lock,
+#layers,
+#background,
+#importPages {
+  color: var(--deep);
+}
+#layerList {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0;
+  max-height: 55vh;
+  overflow: auto;
+}
+#layerList button {
+  justify-content: start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#importDialog {
+  width: min(920px, 96vw);
+  padding-top: 0;
+}
+#importDialog header {
+  position: sticky;
+  top: 0;
+  padding: 12px 0;
+  justify-content: space-between;
+}
+#importDialog p {
+  margin-bottom: 12px;
+}
+#importGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(134px, 40%), 1fr));
+  gap: 10px;
+}
+#importGrid h3 {
+  grid-column: 1/-1;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+#importGrid button {
+  flex-direction: column;
+  background: var(--soft);
+  min-height: 190px;
+  justify-content: end;
+  border: 2px solid transparent;
+}
+#importGrid canvas {
+  height: 165px;
+  width: 100%;
+  object-fit: contain;
+}
+#importGrid button[aria-pressed="true"] {
+  border-color: var(--deep);
+  background: var(--accent);
+  color: var(--contrast);
+}
+#importGrid button[aria-pressed="true"]:after {
+  content: "Selected";
+  font-size: 11px;
+}
+#properties select {
+  max-width: 145px;
+}
+@media (max-width: 600px) {
+  #properties {
+    max-height: 132px;
+    overflow: auto;
+  }
+  #properties button {
+    padding: 7px 5px;
+  }
+}

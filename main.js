@@ -164,7 +164,9 @@ function checkpoint() {
 function change(obj) {
   if (selecting) $("selectText").click();
   checkpoint();
-  items = items.filter((i) => i.id !== obj.id).concat(obj);
+  const index = items.findIndex((i) => i.id === obj.id);
+  if (index < 0) items.push(obj);
+  else items[index] = obj;
   selected = obj;
   paint();
 }
@@ -313,7 +315,7 @@ async function openFile(file, draft) {
     }
     await render(draft?.n || 1);
     savedItems = items;
-    toast("Press and hold existing text to edit or move it.");
+    toast("Click text to format it. Hold to edit or move.");
   } catch (error) {
     console.error(error);
     items = [];
@@ -696,7 +698,10 @@ function paint() {
           paint();
         }
       };
-      if (selected?.id === o.id) attachHandles(el, o);
+      if (selected?.id === o.id) {
+        el.classList.add("selected");
+        if (!o.locked) attachHandles(el, o);
+      }
     }
   }
   for (const h of current().hits) {
@@ -707,6 +712,7 @@ function paint() {
       continue;
     }
     const hit = box(h, "hit");
+    if (selected?.id === h.id) hit.classList.add("selected");
     textLayer(hit, h);
     if (!selecting) bind(hit, h, true);
   }
@@ -723,12 +729,14 @@ function paint() {
           ? textCanvas(o).canvas
           : Object.assign(new Image(), { src: o.src }),
       );
+    if (o.locked) el.classList.add("locked");
+    if (o.original) el.classList.add("nativeItem");
     if (o.text) textLayer(el, o);
     if (!selecting) bind(el, o, false);
     el.dataset.id = o.id;
     if (members().includes(o)) {
       el.classList.add("selected");
-      if (!o.text && members().length === 1) attachHandles(el, o);
+      if (!o.locked && !o.text && members().length === 1) attachHandles(el, o);
     }
   }
   controls();
@@ -737,6 +745,12 @@ function paint() {
 function controls() {
   $("properties").hidden = !selected;
   if (!selected) return;
+  const locked = members().some((o) => o.locked);
+  $("lock").textContent = locked ? "Unlock" : "Lock";
+  $("arrange").value = "";
+  $("background").hidden = members().length !== 1 || !!selected.text || locked;
+  for (const child of $("properties").children)
+    child.disabled = locked && child.id !== "lock";
   for (const id of ["copy", "duplicate", "remove"])
     $(id).hidden = !!selected.embedded;
   $("edit").textContent = selected.text ? "Edit" : "Crop";
@@ -751,7 +765,7 @@ function controls() {
   }
   for (const id of ["family", "ink"]) $(id).hidden = !selected.text;
   for (const id of ["family", "ink", "size"])
-    $(id).hidden = !!selected.original || (!selected.text && id !== "size");
+    $(id).hidden = !!selected.embedded || (!selected.text && id !== "size");
   $("resize").hidden = !!selected.text;
   $("size").min = selected.text ? 1 : 0.01;
   $("size").step = "any";
@@ -816,11 +830,19 @@ function bind(el, o, existing) {
   el.onpointerdown = (e) => {
     if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
+    if (o.locked) {
+      selectMembers(peers(o));
+      return;
+    }
     if (!existing && !o.original && (e.shiftKey || multi)) {
       toggleMember(o);
       return;
     }
     const moving = existing ? [] : members().includes(o) ? members() : peers(o);
+    if (moving.some((item) => item.locked)) {
+      selectMembers(peers(o));
+      return;
+    }
     let movedItems;
     el.setPointerCapture(e.pointerId);
     const x = e.clientX,
@@ -862,6 +884,11 @@ function bind(el, o, existing) {
     };
     el.onpointerup = () => {
       clearTimeout(hold);
+      if (existing && !ready && !cancel && o.native) {
+        selected = { ...o, original: true };
+        paint();
+        return;
+      }
       if (cancel || !ready) {
         toast("Hold text briefly, then release to edit or drag to move.");
         return;
@@ -907,7 +934,7 @@ function center() {
 }
 function write(o) {
   pending = o;
-  $("format").hidden = !!o.original;
+  $("format").hidden = false;
   $("typeface").replaceChildren(
     ...(o.native?.run.resource
       ? [new Option("PDF · " + o.native.label, "pdf")]
@@ -920,7 +947,7 @@ function write(o) {
       ? "pdf"
       : choices[Math.max(0, families.indexOf(o.base))]);
   $("points").value = o.size;
-  $("points").disabled = !!o.original;
+  $("points").disabled = false;
   $("spacing").value = o.spacing ?? 1.25;
   $("color").value = o.ink;
   $("warning").hidden = !o.original;
@@ -958,10 +985,17 @@ $("form").onsubmit = async (e) => {
   e.preventDefault();
   if (!$("value").value.trim()) return;
   let o = { ...pending, text: $("value").value };
+  const restyle =
+    o.original &&
+    ($("typeface").value !== "pdf" ||
+      +$("points").value !== o.size ||
+      $("color").value !== o.ink ||
+      +$("spacing").value !== (o.spacing ?? 1.25));
+  if (restyle) o = { ...o, original: false };
   if (!o.original) {
     const choice = $("typeface").value,
       size = +$("points").value,
-      h = current().common;
+      h = current().hits.find((h) => h.native === o.native) || current().common;
     o = {
       ...o,
       choice,
@@ -1017,7 +1051,8 @@ $("form").onsubmit = async (e) => {
     o.x -= w / 2;
     o.y -= h / 2;
   }
-  change(fit(o));
+  if (restyle) liftText(pending, o);
+  else change(fit(o));
   $("writing").close();
 };
 click("edit", () => (selected.text ? write(selected) : openImage(selected)));
@@ -1037,7 +1072,10 @@ click("remove", () => {
 $("family").onchange = async (e) => {
   const target = selected;
   const choice = e.target.value,
-    h = current().hits.find((h) => h.id === selected.id) || current().common;
+    h =
+      current().hits.find(
+        (h) => h.id === selected.id || h.native === selected.native,
+      ) || current().common;
 
   if (choice !== "pdf") {
     try {
@@ -1049,26 +1087,22 @@ $("family").onchange = async (e) => {
     }
   }
   if (target !== selected || choice !== $("family").value) return;
-  change(
-    fit({
-      ...selected,
-      choice,
-      font: choice === "pdf" ? h?.font || "Arial" : choice,
-      weight: choice === "pdf" ? h?.weight || "" : "",
-      italic: choice === "pdf" ? h?.italic || "" : "",
-    }),
-  );
+  formatSelected({
+    ...selected,
+    choice,
+    font: choice === "pdf" ? h?.font || "Arial" : choice,
+    weight: choice === "pdf" ? h?.weight || "" : "",
+    italic: choice === "pdf" ? h?.italic || "" : "",
+  });
 };
-$("ink").onchange = (e) => change({ ...selected, ink: e.target.value });
+$("ink").onchange = (e) => formatSelected({ ...selected, ink: e.target.value });
 $("size").onchange = (e) => {
   const v = Math.max(+e.target.min, Math.min(+e.target.max, +e.target.value));
   const o = selected;
-  change(
-    fit(
-      o.text
-        ? { ...o, size: v, baseline: (o.baseline * v) / o.size }
-        : { ...o, w: v, h: (o.h * v) / o.w },
-    ),
+  formatSelected(
+    o.text
+      ? { ...o, size: v, baseline: (o.baseline * v) / o.size }
+      : { ...o, w: v, h: (o.h * v) / o.w },
   );
 };
 async function insert(src, width, onReady = change) {
@@ -1339,11 +1373,17 @@ function resizePage(page, target) {
   page.setCropBox(left, bottom, w, h);
 }
 
-async function openImage(o) {
+async function openImage(o, background = false, lift = false) {
   const { width, height } = current().view;
   if (!o.embedded)
-    return editImage({ ...o, maxWidth: width, maxHeight: height }, (result) =>
-      change(fit(result)),
+    return editImage(
+      {
+        ...o,
+        clearBg: background || o.clearBg,
+        maxWidth: width,
+        maxHeight: height,
+      },
+      (result) => change(fit(result)),
     );
   // Render just this XObject, without overlapping text or the page background.
   const hit = current().hits.find((h) => h.id === o.id);
@@ -1369,28 +1409,28 @@ async function openImage(o) {
     await imagePage.render({ canvas, viewport, background: "rgba(0,0,0,0)" })
       .promise;
     if (num !== n) return;
-    await editImage(
-      {
-        id: crypto.randomUUID(),
-        n,
-        x: o.x,
-        y: o.y,
-        w: o.w,
-        h: o.h,
-        rotation: o.rotation,
-        src: canvas.toDataURL(),
-        maxWidth: width,
-        maxHeight: height,
-      },
-      (result) => {
-        checkpoint();
-        selected = fit(result);
-        items = items
-          .filter((i) => i.id !== o.id)
-          .concat({ ...o, deleted: true }, selected);
-        paint();
-      },
-    );
+    const image = {
+      id: crypto.randomUUID(),
+      n,
+      x: o.x,
+      y: o.y,
+      w: o.w,
+      h: o.h,
+      rotation: o.rotation,
+      src: canvas.toDataURL(),
+      clearBg: background,
+      maxWidth: width,
+      maxHeight: height,
+    };
+    if (lift) return image;
+    await editImage(image, (result) => {
+      checkpoint();
+      selected = fit(result);
+      items = items
+        .filter((i) => i.id !== o.id)
+        .concat({ ...o, deleted: true }, selected);
+      paint();
+    });
   } catch {
     toast("Could not open this embedded image for cropping.");
   } finally {
@@ -1440,7 +1480,7 @@ click("multi", () => {
   if (multi) toast("Tap elements to select them, then choose Group.");
 });
 function groupSelection(ungroup) {
-  if (members().length < 2) return;
+  if (members().length < 2 || members().some((o) => o.locked)) return;
   const group = ungroup ? undefined : crypto.randomUUID();
   setMulti(false);
   replaceMembers(members().map((i) => ({ ...i, group })));
@@ -1449,7 +1489,7 @@ click("group", () => groupSelection(grouped()));
 function copyElements() {
   if (!selected) return;
   copiedText = "";
-  clipboard = items.filter((i) => members().includes(i));
+  clipboard = members().slice();
   $("paste").disabled = false;
   const text = clipboard
     .filter((i) => i.text)
@@ -1535,8 +1575,12 @@ window.addEventListener("keydown", (e) => {
     paint();
     return;
   }
-  if (selected?.embedded && ["c", "d", "delete", "backspace"].includes(key))
+  if (
+    (selected?.embedded || members().some((o) => o.locked)) &&
+    ["c", "d", "delete", "backspace"].includes(key)
+  )
     return;
+
   if (!mod && selected && ["delete", "backspace"].includes(key)) {
     e.preventDefault();
     $("remove").click();
@@ -1655,7 +1699,7 @@ const stopDrawing = drawingBoard(
   () => current().view,
   localDelta,
   (shape) => {
-    change({ ...shape, id: crypto.randomUUID(), n });
+    change({ ...shape, shape: $("tool").value, id: crypto.randomUUID(), n });
     selected = null;
     paint();
   },
@@ -1669,6 +1713,17 @@ const stopDrawing = drawingBoard(
 import { listDrafts, saveDraft, getDraft, deleteDraft } from "./drafts.js";
 click("returnHome", () => $("home").click());
 
+import { pickPages } from "./import-pages.js";
+click("importPages", () => {
+  if (!busy) $("imports").click();
+});
+$("imports").onchange = async (e) => {
+  const files = Array.from(e.target.files);
+  e.target.value = "";
+  if (!files.length || busy) return;
+  const chosen = await pickPages(files, pageIndex() + 1);
+  if (chosen.size) await appendPages(chosen, true);
+};
 click("merge", () => {
   if (!busy) $("mergeFile").click();
 });
@@ -1676,19 +1731,32 @@ $("mergeFile").onchange = async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file || busy || !doc) return;
+  await appendPages(new Map([[file, null]]), false);
+};
+async function appendPages(inputs, insert) {
   busy = true;
   const editor = $("editor");
   editor.inert = true;
   toast("Merging PDF...");
   let pendingDoc, first;
   try {
-    const upload = await PDFDocument.load(await file.arrayBuffer());
-    if (!upload.getPageCount()) throw Error("Empty PDF");
     // Append pristine source pages. The separate edit layer remains editable.
     const combined = await PDFDocument.load(bytes.slice());
     first = combined.getPageCount() + 1;
-    const added = await combined.copyPages(upload, upload.getPageIndices());
-    added.forEach((page) => combined.addPage(page));
+    const added = [];
+    for (const [file, indices] of inputs) {
+      const upload = await PDFDocument.load(
+        file instanceof File ? await file.arrayBuffer() : file,
+      );
+      if (!upload.getPageCount()) throw Error("Empty PDF");
+      for (const page of await combined.copyPages(
+        upload,
+        indices || upload.getPageIndices(),
+      )) {
+        combined.addPage(page);
+        added.push(page);
+      }
+    }
     const data = await combined.save();
     const nextSource = await PDFDocument.load(data.slice());
     pendingDoc = await reader.getDocument({
@@ -1703,7 +1771,8 @@ $("mergeFile").onchange = async (e) => {
       src: first + i,
       angle: 0,
     }));
-    const list = order().concat(imported);
+    const list = order().slice();
+    list.splice(insert ? pageIndex() + 1 : list.length, 0, ...imported);
     checkpoint();
     // A new merge after Undo may reuse page numbers from the discarded redo branch.
     for (const p of imported) pages.delete(p.id);
@@ -1729,8 +1798,9 @@ $("mergeFile").onchange = async (e) => {
     editor.inert = false;
   }
   await navigate(first);
-  $("pagesBtn").click();
-};
+  if (!insert) $("pagesBtn").click();
+  else toast("Selected pages inserted.");
+}
 click("insertPage", () => {
   if (!current() || busy) return;
   const { w, h } = dimensions(),
@@ -2010,3 +2080,92 @@ click("compressed", () => {
   );
   $("compressDialog").close();
 });
+function liftText(original, formatted) {
+  checkpoint();
+  selected = fit({ ...formatted, id: crypto.randomUUID(), original: false });
+  items = items
+    .filter((i) => i.id !== original.id)
+    .concat({ ...original, deleted: true }, selected);
+  paint();
+}
+function formatSelected(next) {
+  if (!selected.original) return change(fit(next));
+  if (!next.choice && !canReuse(next.native, next.text)) {
+    toast("Choose an available font first.");
+    controls();
+    return;
+  }
+  liftText(selected, next);
+}
+click("background", () => openImage(selected, true));
+click("lock", () => {
+  const locked = !members().some((o) => o.locked);
+  if (selected.original) return change({ ...selected, locked });
+  replaceMembers(members().map((o) => ({ ...o, locked })));
+});
+const overlays = () =>
+  items.filter((o) => o.n === n && !o.original && !o.deleted);
+click("layers", () => {
+  const list = $("layerList");
+  list.replaceChildren();
+  const base = current()
+    .hits.map(
+      (h) => items.find((i) => i.id === h.id) || { ...h, original: true },
+    )
+    .filter((o) => !o.deleted && (o.embedded || o.native));
+  for (const o of [...base, ...overlays()].reverse()) {
+    const button = document.createElement("button");
+    button.textContent =
+      (o.locked ? "Locked · " : "") +
+      (o.original ? "PDF · " : "") +
+      (o.text || o.shape || "Image");
+    button.onclick = () => {
+      $("layerDialog").close();
+      if (selecting) $("selectText").click();
+      stopDrawing();
+      setMulti(false);
+      selectMembers(peers(o));
+    };
+    list.append(button);
+  }
+  if (!list.children.length)
+    list.textContent = "No editable elements on this page.";
+  $("layerDialog").showModal();
+});
+$("arrange").onchange = async (e) => {
+  const direction = e.target.value,
+    original = selected;
+  e.target.value = "";
+  if (!direction || members().some((o) => o.locked)) return;
+  let stack = overlays(),
+    picked = members();
+  if (original.original) {
+    if (original.text && !canReuse(original.native, original.text)) {
+      toast("Choose a font before moving this text to a layer.");
+      return;
+    }
+    const lifted = original.embedded
+      ? await openImage(original, false, true)
+      : fit({ ...original, id: crypto.randomUUID(), original: false });
+    if (!lifted || selected !== original) return;
+    picked = [lifted];
+    stack.unshift(lifted);
+  }
+  const moving = stack.filter((o) => picked.includes(o));
+  const rest = stack.filter((o) => !picked.includes(o));
+  let index = 0;
+  if (direction === "front") index = rest.length;
+  if (direction === "up") {
+    const last = stack.lastIndexOf(moving.at(-1));
+    index = last - moving.length + 2;
+  } else if (direction === "down")
+    index = Math.max(0, stack.indexOf(moving[0]) - 1);
+  rest.splice(index, 0, ...moving);
+  checkpoint();
+  items = items.filter(
+    (o) => !stack.includes(o) && (!original.original || o.id !== original.id),
+  );
+  if (original.original) items.push({ ...original, deleted: true });
+  items.push(...rest);
+  selectMembers(moving);
+};
