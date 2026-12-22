@@ -4,6 +4,7 @@ import { editImage } from "./image.js";
 import {
   PDFName,
   PDFNumber,
+  rgb,
   rectangle,
   clip,
   endPath,
@@ -402,6 +403,7 @@ async function render(num, indexOnly = false, needsFonts = false) {
         n,
         text: t.str,
         native: mapping.get(t),
+        fragments: mapping.get(t) ? undefined : mapping.fragments?.get(t),
         horizontal: a,
         x,
         y: top,
@@ -694,6 +696,10 @@ function paint() {
     if (!selecting) {
       el.onclick = (e) => {
         if (e.target === el) {
+          if ((multi || e.shiftKey) && !o.locked) {
+            addOriginalToSelection(o);
+            return;
+          }
           selected = o;
           paint();
         }
@@ -717,7 +723,7 @@ function paint() {
     if (!selecting) bind(hit, h, true);
   }
   for (const o of local) {
-    if (o.deleted) continue;
+    if (o.deleted || o.hidden) continue;
     if (o.embedded) {
       embeddedBox(o);
       continue;
@@ -785,7 +791,16 @@ function controls() {
 
 async function refresh(edits) {
   const key = JSON.stringify(
-    edits.map((o) => [o.id, o.x, o.y, o.w, o.rotation, o.text, o.deleted]),
+    edits.map((o) => [
+      o.id,
+      o.x,
+      o.y,
+      o.w,
+      o.rotation,
+      o.text,
+      o.deleted,
+      o.hidden,
+    ]),
   );
   if (key === previewKey || (!edits.length && !previewKey)) return;
   previewKey = key;
@@ -797,7 +812,7 @@ async function refresh(edits) {
     let pdf = doc;
     if (edits.length) {
       const output = await PDFDocument.load(bytes.slice());
-      rewrite(output.getPage(num - 1), hits, edits);
+      rewritePage(output.getPage(num - 1), view, hits, edits);
       temp = await reader.getDocument({
         data: await output.save(),
         useSystemFonts: true,
@@ -834,10 +849,7 @@ function bind(el, o, existing) {
       selectMembers(peers(o));
       return;
     }
-    if (!existing && !o.original && (e.shiftKey || multi)) {
-      toggleMember(o);
-      return;
-    }
+    const toggle = !existing && !o.original && (e.shiftKey || multi);
     const moving = existing ? [] : members().includes(o) ? members() : peers(o);
     if (moving.some((item) => item.locked)) {
       selectMembers(peers(o));
@@ -870,7 +882,10 @@ function bind(el, o, existing) {
       if (moving.length > 1) {
         movedItems = offset(moving, dx / scale, dy / scale);
         for (const item of movedItems)
-          position(layer.querySelector('[data-id="' + item.id + '"]'), item);
+          position(
+            layer.querySelector('[data-id="' + CSS.escape(item.id) + '"]'),
+            item,
+          );
         return;
       }
       target = fit({ ...o, x: o.x + dx / scale, y: o.y + dy / scale });
@@ -884,6 +899,23 @@ function bind(el, o, existing) {
     };
     el.onpointerup = () => {
       clearTimeout(hold);
+      if (
+        (existing || o.original) &&
+        !moved &&
+        !cancel &&
+        (multi || e.shiftKey)
+      ) {
+        addOriginalToSelection({ ...o, original: true });
+        return;
+      }
+      if (toggle && !moved) {
+        toggleMember(o);
+        return;
+      }
+      if (existing && !o.native && !cancel && !moved) {
+        write({ ...o, original: true });
+        return;
+      }
       if (existing && !ready && !cancel && o.native) {
         selected = { ...o, original: true };
         paint();
@@ -893,9 +925,9 @@ function bind(el, o, existing) {
         toast("Hold text briefly, then release to edit or drag to move.");
         return;
       }
-      if (existing && !o.native) {
+      if (existing && !o.native && moved) {
         paint();
-        toast("This text cannot be safely edited in its original font.");
+        moveUnmapped(o, target);
         return;
       }
       const base = existing ? { ...o, original: true } : o;
@@ -952,8 +984,11 @@ function write(o) {
   $("color").value = o.ink;
   $("warning").hidden = !o.original;
   if (o.original)
-    $("warning").textContent =
-      "Original font · " + o.native.label + " · " + o.size.toFixed(1) + " pt";
+    $("warning").textContent = o.native
+      ? "Original font · " + o.native.label + " · " + o.size.toFixed(1) + " pt"
+      : o.fragments
+        ? "This line uses several text fragments. Your correction will use the selected font."
+        : "Visual correction only. The old text will be covered and may still be searchable. Do not use this to redact information.";
   erase.hidden = !o.text;
   $("value").value = o.text;
   $("writing").querySelector("h2").textContent = o.text
@@ -985,7 +1020,7 @@ $("form").onsubmit = async (e) => {
   e.preventDefault();
   if (!$("value").value.trim()) return;
   let o = { ...pending, text: $("value").value };
-  const restyle =
+  let restyle =
     o.original &&
     ($("typeface").value !== "pdf" ||
       +$("points").value !== o.size ||
@@ -1024,8 +1059,30 @@ $("form").onsubmit = async (e) => {
         o,
       );
     } catch (e) {
-      $("warning").textContent = e.message;
-      return;
+      const choice = fallbackFont(o);
+      try {
+        const { default: fontkit } = await import("@pdf-lib/fontkit");
+        const face = fontkit.create(await loadFace(choice));
+        if (
+          Array.from(o.text).some(
+            (c) => c !== "\n" && !face.hasGlyphForCodePoint(c.codePointAt(0)),
+          )
+        )
+          throw e;
+      } catch {
+        $("warning").textContent = e.message;
+        return;
+      }
+      restyle = true;
+      o = {
+        ...o,
+        original: false,
+        choice,
+        font: choice,
+        italic: "",
+        weight: "",
+      };
+      toast("Using " + choice + " for characters missing from the PDF font.");
     }
   }
 
@@ -1065,7 +1122,7 @@ click("remove", () => {
   const removeSet = members();
   checkpoint();
   items = items.filter((o) => !removeSet.some((v) => v.id === o.id));
-  if (selected.original) items.push({ ...selected, deleted: true });
+  if (selected.original) items.push(suppressed(selected));
   selected = null;
   paint();
 });
@@ -1223,12 +1280,15 @@ async function buildPDF(sequence = order()) {
       };
     }
 
-    rewrite(
+    rewritePage(
       page,
+      view,
       hits,
       local.filter((i) => i.original),
     );
-    for (const o of local.filter((i) => !i.original && !i.deleted)) {
+    for (const o of local.filter(
+      (i) => !i.original && !i.deleted && !i.hidden,
+    )) {
       if (o.text) await writeText(page, view, o);
       else page.drawImage(await output.embedPng(o.src), location(o));
     }
@@ -1441,12 +1501,26 @@ async function openImage(o, background = false, lift = false) {
 let multi = false,
   clipboard = [];
 const members = () => selected?.members || (selected ? [selected] : []);
-const peers = (o) => (o.group ? items.filter((i) => i.group === o.group) : [o]);
+const peers = (o) =>
+  o.group ? items.filter((i) => i.group === o.group && !i.hidden) : [o];
 const grouped = () =>
   !!selected?.group && members().every((i) => i.group === selected.group);
 function selectMembers(list) {
   selected = list.length > 1 ? { ...list[0], members: list } : list[0];
   paint();
+}
+async function addOriginalToSelection(o) {
+  const before = items;
+  try {
+    const copy = await editableOverlay(o);
+    if (!copy || before !== items || n !== o.n) return;
+    const old = members().filter((i) => !i.original);
+    checkpoint();
+    items = items.filter((i) => i.id !== o.id).concat(suppressed(o), copy);
+    selectMembers([...old, copy]);
+  } catch {
+    toast("Could not add this element to the selection.");
+  }
 }
 function toggleMember(o) {
   const batch = peers(o),
@@ -1477,7 +1551,9 @@ click("multi", () => {
   stopDrawing();
   if (selecting) $("selectText").click();
   setMulti(!multi);
-  if (multi) toast("Tap elements to select them, then choose Group.");
+  if (multi && selected?.original && !selected.locked)
+    addOriginalToSelection(selected);
+  if (multi) toast("Tap to select, then drag the selection or choose Group.");
 });
 function groupSelection(ungroup) {
   if (members().length < 2 || members().some((o) => o.locked)) return;
@@ -2085,7 +2161,7 @@ function liftText(original, formatted) {
   selected = fit({ ...formatted, id: crypto.randomUUID(), original: false });
   items = items
     .filter((i) => i.id !== original.id)
-    .concat({ ...original, deleted: true }, selected);
+    .concat(suppressed(original), selected);
   paint();
 }
 function formatSelected(next) {
@@ -2105,33 +2181,93 @@ click("lock", () => {
 });
 const overlays = () =>
   items.filter((o) => o.n === n && !o.original && !o.deleted);
+import { layerRows } from "./layers.js";
 click("layers", () => {
+  renderLayers();
+  $("layerDialog").showModal();
+});
+function renderLayers() {
   const list = $("layerList");
-  list.replaceChildren();
   const base = current()
     .hits.map(
       (h) => items.find((i) => i.id === h.id) || { ...h, original: true },
     )
-    .filter((o) => !o.deleted && (o.embedded || o.native));
-  for (const o of [...base, ...overlays()].reverse()) {
-    const button = document.createElement("button");
-    button.textContent =
-      (o.locked ? "Locked · " : "") +
-      (o.original ? "PDF · " : "") +
-      (o.text || o.shape || "Image");
-    button.onclick = () => {
+    .filter((o) => !o.deleted);
+  const stack = [...base, ...overlays()].reverse();
+  layerRows(list, stack, {
+    select(o) {
       $("layerDialog").close();
       if (selecting) $("selectText").click();
       stopDrawing();
       setMulti(false);
-      selectMembers(peers(o));
-    };
-    list.append(button);
-  }
-  if (!list.children.length)
-    list.textContent = "No editable elements on this page.";
-  $("layerDialog").showModal();
-});
+      if (o.original && !o.native && !o.embedded && !o.locked) write(o);
+      else selectMembers(peers(o));
+    },
+    update(o, patch) {
+      const updated = { ...o, ...patch };
+      if (
+        patch.hidden &&
+        o.original &&
+        !o.native &&
+        !o.embedded &&
+        !o.fragments
+      )
+        updated.cover = suppressionColor(o);
+      checkpoint();
+      const i = items.findIndex((v) => v.id === o.id);
+      if (i < 0) items.push(updated);
+      else items[i] = updated;
+      selected = null;
+      paint();
+      renderLayers();
+    },
+    async reorder(from, to) {
+      if (list.inert) return;
+      list.inert = true;
+      const snapshot = items;
+      try {
+        const row = stack[from];
+        const next = stack.slice();
+        next.splice(from, 1);
+        next.splice(to, 0, row);
+        // Promote only the original PDF elements needed above the new layer boundary.
+        const count = Math.max(
+          overlays().length,
+          to + 1,
+          next.findLastIndex((o) => !o.original) + 1,
+        );
+        const raised = next.slice(0, count);
+        const originals = raised.filter((o) => o.original);
+        const copies = new Map();
+        for (const o of originals) {
+          const overlay = await editableOverlay(o);
+          if (!overlay || snapshot !== items) return;
+          copies.set(o, {
+            ...overlay,
+            hidden: o.hidden,
+            locked: o.locked,
+            layerName: o.layerName,
+          });
+        }
+        const ids = new Set(raised.map((o) => o.id));
+        checkpoint();
+        items = items
+          .filter((i) => !ids.has(i.id))
+          .concat(
+            originals.map(suppressed),
+            raised.reverse().map((o) => copies.get(o) || o),
+          );
+        selected = null;
+        paint();
+        renderLayers();
+      } catch {
+        toast("Could not reorder this layer.");
+      } finally {
+        list.inert = false;
+      }
+    },
+  });
+}
 $("arrange").onchange = async (e) => {
   const direction = e.target.value,
     original = selected;
@@ -2169,3 +2305,89 @@ $("arrange").onchange = async (e) => {
   items.push(...rest);
   selectMembers(moving);
 };
+
+function fallbackFont(o) {
+  return choices[Math.max(0, families.indexOf(o.base))];
+}
+async function editableOverlay(o) {
+  if (o.embedded) return openImage(o, false, true);
+  const copy = { ...o, id: crypto.randomUUID(), original: false };
+  if (!canReuse(o.native, o.text)) {
+    copy.choice = copy.font = fallbackFont(o);
+    copy.italic = copy.weight = "";
+    await loadFace(copy.choice);
+  }
+  return fit(copy);
+}
+async function moveUnmapped(o, target) {
+  const page = n;
+  try {
+    const copy = await editableOverlay(o);
+    if (n === page)
+      liftText({ ...o, original: true }, { ...copy, x: target.x, y: target.y });
+  } catch {
+    toast("Could not load the replacement font.");
+  }
+}
+function suppressionColor(o) {
+  if (o.cover) return o.cover;
+  const canvas = $("paper"),
+    view = current().view;
+  const x = Math.max(
+    0,
+    Math.min(
+      canvas.width - 1,
+      Math.floor((o.x * canvas.width) / view.width) - 2,
+    ),
+  );
+  const y = Math.max(
+    0,
+    Math.min(
+      canvas.height - 1,
+      Math.floor(((o.y + o.h / 2) * canvas.height) / view.height),
+    ),
+  );
+  return Array.from(
+    canvas.getContext("2d").getImageData(x, y, 1, 1).data.slice(0, 3),
+    (v) => v / 255,
+  );
+}
+function suppressed(o) {
+  const result = { ...o, deleted: true };
+  if (!o.native && !o.embedded && !o.fragments)
+    result.cover = suppressionColor(o);
+  return result;
+}
+function rewritePage(page, view, hits, edits) {
+  const masks = [],
+    changes = [];
+  for (const o of edits) {
+    const h = hits.find((hit) => hit.id === o.id);
+    if (!h) continue;
+    if (o.hidden || o.deleted) {
+      if (!h.native && !h.embedded && !h.fragments) masks.push([h, o.cover]);
+      else changes.push({ ...o, deleted: true });
+    } else if (h.native || h.embedded) {
+      if (
+        h.x !== o.x ||
+        h.y !== o.y ||
+        o.text !== h.text ||
+        h.w !== o.w ||
+        o.rotation
+      )
+        changes.push(o);
+    }
+  }
+  rewrite(page, hits, changes);
+  for (const [h, color] of masks) {
+    const [x, y] = view.convertToPdfPoint(h.x - 0.4, h.y + h.h + 0.4);
+    page.drawRectangle({
+      x,
+      y,
+      width: (h.w + 0.8) / view.scale,
+      height: (h.h + 0.8) / view.scale,
+      rotate: degrees(view.rotation),
+      color: rgb(...(color || [1, 1, 1])),
+    });
+  }
+}

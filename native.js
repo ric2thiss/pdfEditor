@@ -218,6 +218,7 @@ export async function indexText(source, page, content) {
       };
   }
   const result = new Map();
+  result.fragments = new Map();
   if (i !== runs.length) return result;
   // Require exact alignment between extracted text and drawing instructions.
   let offset = 0,
@@ -238,6 +239,12 @@ export async function indexText(source, page, content) {
     )
       continue;
     if (compact(group.map((g) => g.str).join("")) !== s) continue;
+    // A line may span several separately positioned operators. Keep their
+    // positions intact and remove only the matched operands on replacement.
+    result.fragments.set(
+      t,
+      group.map((g) => g.native.run),
+    );
     // Don't merge separately positioned or styled runs into a single replacement.
     const first = group[0].native;
     if (group.length === 1) result.set(t, first);
@@ -339,8 +346,15 @@ export function rewrite(page, hits, edits) {
     refs = streams(page),
     changes = new Map();
   for (const o of edits) {
-    const h = hits.find((h) => h.id === o.id),
-      run = h.embedded ? h.run : h.native.run;
+    const h = hits.find((h) => h.id === o.id);
+    if (!h.embedded && !h.native) {
+      for (const run of h.fragments || []) {
+        if (!changes.has(run.index)) changes.set(run.index, []);
+        changes.get(run.index).push({ ...run, value: "[] TJ" });
+      }
+      continue;
+    }
+    const run = h.embedded ? h.run : h.native.run;
     if (!changes.has(run.index)) changes.set(run.index, []);
     const value = h.embedded ? imagePlacement(h, o) : replacement(h, o);
     changes.get(run.index).push({ ...run, value });

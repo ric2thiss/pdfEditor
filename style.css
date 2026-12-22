@@ -1084,3 +1084,47 @@ nav button[aria-pressed="true"],
     padding: 7px 5px;
   }
 }
+#layerList .layerRow {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 36px 36px;
+  gap: 3px;
+  align-items: center;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--soft);
+}
+#layerList .layerRow button {
+  padding: 9px;
+  border: 0;
+  background: transparent;
+  justify-content: center;
+}
+#layerList .layerRow button:hover {
+  background: var(--panel);
+}
+#layerList .layerName {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.layerGrip {
+  touch-action: none;
+  cursor: grab;
+}
+.dragLayer {
+  opacity: 0.6;
+}
+.mutedLayer .layerName {
+  text-decoration: line-through;
+}
+.dropAbove {
+  box-shadow: 0 -3px var(--deep);
+}
+.dropBelow {
+  box-shadow: 0 3px var(--deep);
+}
+#layerList input {
+  width: 100%;
+}

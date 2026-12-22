@@ -208,7 +208,9 @@ try {
   assert.equal(await p.inputValue("#value"), "Prepared for Taylor");
   await p.fill("#value", "Missing 🪐");
   await p.click("#form .primary");
-  assert.match(await p.textContent("#warning"), /cannot encode/);
+  await p.waitForFunction(() =>
+    document.querySelector("#warning").textContent.includes("cannot encode"),
+  );
   await p.click("#erase");
   const deleted = p.waitForEvent("download");
   await p.click("#download");
@@ -301,7 +303,26 @@ try {
   await p.click("#undo");
   await p.click("#undo");
   await shapes.first().click();
-  await shapes.last().click({ modifiers: ["Shift"] });
+  await p.click("#multi");
+  await shapes.last().click();
+  assert.equal(await p.locator(".item.selected").count(), 2);
+  const firstBefore = await shapes.first().boundingBox(),
+    secondBefore = await shapes.last().boundingBox();
+  await shapes.first().hover();
+  await p.mouse.down();
+  await p.mouse.move(
+    firstBefore.x + firstBefore.width / 2 + 32,
+    firstBefore.y + firstBefore.height / 2 + 25,
+    { steps: 5 },
+  );
+  await p.mouse.up();
+  assert.equal(await p.locator(".item.selected").count(), 2);
+  assert(
+    Math.abs((await shapes.first().boundingBox()).x - firstBefore.x - 32) < 2,
+  );
+  assert(
+    Math.abs((await shapes.last().boundingBox()).x - secondBefore.x - 32) < 2,
+  );
   await p.keyboard.press("Control+g");
   assert.equal(await p.textContent("#group"), "Ungroup");
   const box = await shapes.last().boundingBox();
@@ -819,6 +840,117 @@ try {
   assert(importedText.includes("Imported B"));
   assert(!importedText.includes("Imported A"));
   await pickedFile.destroy();
+
+  await p.click("#prev");
+  await atPage("1 / 2");
+  await p.click("#layers");
+  const rows = p.locator(".layerRow");
+  await rows.first().locator(".renameLayer").click();
+  const nameInput = p.locator("#layerList input");
+  await nameInput.fill("Headline");
+  await nameInput.press("Enter");
+  assert((await rows.first().textContent()).includes("Headline"));
+  await rows
+    .first()
+    .locator(".layerGrip")
+    .dragTo(rows.nth(1).locator(".layerGrip"));
+  await p.waitForFunction(() =>
+    document.querySelectorAll(".layerName")[1].textContent.includes("Headline"),
+  );
+  await rows.nth(1).locator(".visibility").click();
+  await p.keyboard.press("Escape");
+  assert.equal(await p.locator(".item:not(.nativeItem)").count(), 1);
+  const visibleDownload = p.waitForEvent("download");
+  await p.click("#download");
+  const visiblePdf = await getDocument({
+    data: new Uint8Array(await readFile(await (await visibleDownload).path())),
+    useSystemFonts: true,
+  }).promise;
+  const visibleText = (
+    await (await visiblePdf.getPage(1)).getTextContent()
+  ).items.map((t) => t.str);
+  assert(!visibleText.includes("Prepared for Alex Morgan"));
+  assert(visibleText.includes("Top layer"));
+  await visiblePdf.destroy();
+  await p.click("#save");
+  await p.fill("#projectName", "Layer visibility");
+  await p.click("#saveForm .primary");
+  await p.click("#returnHome");
+  await p
+    .locator("#drafts button")
+    .filter({ hasText: "Layer visibility" })
+    .click();
+  await atPage("1 / 2");
+  await p.click("#layers");
+  assert.equal(
+    await rows.nth(1).locator(".layerName").textContent(),
+    "Headline",
+  );
+  assert.equal(
+    await rows.nth(1).locator(".visibility").getAttribute("aria-label"),
+    "Show layer",
+  );
+  await rows.nth(1).locator(".visibility").click();
+  await p.keyboard.press("Escape");
+  assert.equal(await p.locator(".item:not(.nativeItem)").count(), 2);
+  await p.reload();
+  const nested = await PDFDocument.create(),
+    nestedPage = nested.addPage([450, 600]);
+  nestedPage.drawText("Spellling mistake", { x: 50, y: 480, size: 17 });
+  const outer = await PDFDocument.create();
+  outer.addPage([450, 600]).drawPage(await outer.embedPage(nestedPage));
+  await p.setInputFiles("#pdf", {
+    name: "nested.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await outer.save()),
+  });
+  await p.locator(".hit").first().click();
+  assert.equal(await p.inputValue("#value"), "Spellling mistake");
+  await p.fill("#value", "Spelling mistake");
+  await p.click("#form .primary");
+  await p.waitForSelector(".item");
+  const correctedDownload = p.waitForEvent("download");
+  await p.click("#download");
+  const corrected = await getDocument({
+    data: new Uint8Array(
+      await readFile(await (await correctedDownload).path()),
+    ),
+    useSystemFonts: true,
+  }).promise;
+  assert(
+    (await (await corrected.getPage(1)).getTextContent()).items.some(
+      (t) => t.str === "Spelling mistake",
+    ),
+  );
+  await corrected.destroy();
+
+  await p.reload();
+  const latin = await PDFDocument.create();
+  latin.addPage([440, 600]).drawText("Omego", { x: 50, y: 470, size: 16 });
+  await p.setInputFiles("#pdf", {
+    name: "latin.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await latin.save()),
+  });
+  await p.locator(".hit").first().click();
+  await p.click("#edit");
+  await p.fill("#value", "Omega \u03a9");
+  await p.click("#form .primary");
+  await p.waitForSelector("#writing", { state: "hidden" });
+  const fallbackDownload = p.waitForEvent("download");
+  await p.click("#download");
+  const fallback = await getDocument({
+    data: new Uint8Array(await readFile(await (await fallbackDownload).path())),
+    useSystemFonts: true,
+  }).promise;
+  const words = (await (await fallback.getPage(1)).getTextContent()).items.map(
+    (t) => t.str,
+  );
+  assert(
+    words.includes("Omega \u03a9") && !words.includes("Omego"),
+    JSON.stringify(words),
+  );
+  await fallback.destroy();
   console.log("passed");
 } finally {
   await browser.close();
