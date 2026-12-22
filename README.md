@@ -36,6 +36,12 @@ Use Insert from PDF (7) to preview one or more unlocked PDFs. Select thumbnails 
 
 With a PDF open, choose Merge PDF (J) to append another unlocked PDF. Organize opens automatically. Drag pages into position and choose Done. Save keeps the editable project in this browser. Download exports the combined PDF.
 
+## Scanned PDFs
+
+Open a scanned PDF, choose OCR (0), then recognize the current page or all pages. Click a highlighted line to review the English text and correct spelling. Use Save to keep the recognized lines editable, or Download to export the PDF. Unchanged scan areas stay as images. Corrected lines use searchable text over a background patch, so the original pixels remain in the source image. This is not secure redaction.
+
+Recognition runs locally in a Tesseract.js worker. The English model and recognition engine load from the app only when requested. Clear, upright printed text works best. Check recognition and alignment, especially with handwriting, colored backgrounds and dense layouts.
+
 ## Editing
 
 Click supported text to show font, size, color and editing controls. Select a photo for Crop, Resize and Remove background. Layers (6) lists editable elements from front to back. Position changes their stacking order. Lock (9) protects the selection until you unlock it. In Multi-select, tap to toggle an element and drag a selected element to move the whole selection, grouped or ungrouped. Drag layer grips to reorder, use the pencil to rename, and use the eye to hide or show. Hidden elements stay in editable projects and are omitted from the visible PDF. Layer order, names, visibility and locks persist in editable projects. Original PDF content forms the base. Reformatting or repositioning supported original content in the stack converts it to an editable overlay.
@@ -55,6 +61,6 @@ Select a photo or shape to drag its corners or turn the rotation handle. Hold Sh
 - Adding, duplicating, deleting or reordering pages rebuilds the exported page collection. Document-level features such as bookmarks and interactive forms may not carry over.
 
 - Supported existing text is rewritten directly in the PDF page content. Replacements stay searchable and use the original font resource, size, color and baseline. Longer lines can overlap nearby content because the page does not reflow. This editor is not a secure redaction tool.
-- Direct rewriting requires a horizontal text run that can be matched to its PDF drawing instructions. Complex encodings, inline images, nested forms, and separately positioned fragments can prevent matching. If a replacement needs characters the original font lacks, the editor tries a bundled font. For unmatched text it offers a visual correction over the original. The underlying text can remain searchable and the cover may be visible on textured backgrounds. This is not redaction. Scanned pages, outlines and rotated text can still receive overlays but have no supported editable text layer. There is no OCR.
+- Direct rewriting requires a horizontal text run that can be matched to its PDF drawing instructions. Complex encodings, inline images, nested forms, and separately positioned fragments can prevent matching. If a replacement needs characters the original font lacks, the editor tries a bundled font. For unmatched text it offers a visual correction over the original. The underlying text can remain searchable and the cover may be visible on textured backgrounds. This is not redaction. For scanned pages without a text layer, use OCR.
 - Multiline additions reopen as separate PDF lines. The font picker applies before download. Reopened text uses its saved font, size and color. Drawings, signatures and images export as raster images. Previously rasterized text cannot be recovered.
 - Signatures are drawings. Editing may invalidate an existing digital signature. Use unlocked PDFs. Large documents and images are subject to browser memory limits.

@@ -15,6 +15,7 @@ const commands = {
   sign: ["Draw a signature", "S"],
   picture: ["Insert and edit an image", "I"],
   shapes: ["Create a preset or custom shape", "Q"],
+  ocr: ["Recognize text in scanned pages", "0"],
   compress: ["Compare PDF compression levels", "5"],
   draw: ["Toggle the drawing tools", "B"],
   multi: ["Select several objects", "V"],

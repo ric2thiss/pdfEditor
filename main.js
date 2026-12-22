@@ -316,7 +316,11 @@ async function openFile(file, draft) {
     }
     await render(draft?.n || 1);
     savedItems = items;
-    toast("Click text to format it. Hold to edit or move.");
+    toast(
+      current().hits.some((h) => h.text)
+        ? "Click text to format it. Hold to edit or move."
+        : "Scanned page? Choose OCR to recognize and edit printed text.",
+    );
   } catch (error) {
     console.error(error);
     items = [];
@@ -600,6 +604,7 @@ function textCanvas(obj) {
   return { canvas, w: width, h: height };
 }
 function fit(obj) {
+  if (obj.ocr && obj.original) return obj;
   if (obj.rotation && !obj.text) return contain(obj, pages.get(obj.n).view);
   if (obj.original)
     return {
@@ -728,7 +733,7 @@ function paint() {
       embeddedBox(o);
       continue;
     }
-    const el = box(o, "item");
+    const el = box(o, o.ocr && o.original ? "ocrLine hit" : "item");
     if (!o.original)
       el.append(
         o.text
@@ -738,7 +743,7 @@ function paint() {
     if (o.locked) el.classList.add("locked");
     if (o.original) el.classList.add("nativeItem");
     if (o.text) textLayer(el, o);
-    if (!selecting) bind(el, o, false);
+    if (!selecting) bind(el, o, !!o.ocr && o.original);
     el.dataset.id = o.id;
     if (members().includes(o)) {
       el.classList.add("selected");
@@ -746,7 +751,7 @@ function paint() {
     }
   }
   controls();
-  refresh(local.filter((o) => o.original));
+  refresh(local.filter((o) => o.original && (!o.ocr || o.hidden || o.deleted)));
 }
 function controls() {
   $("properties").hidden = !selected;
@@ -984,11 +989,17 @@ function write(o) {
   $("color").value = o.ink;
   $("warning").hidden = !o.original;
   if (o.original)
-    $("warning").textContent = o.native
-      ? "Original font · " + o.native.label + " · " + o.size.toFixed(1) + " pt"
-      : o.fragments
-        ? "This line uses several text fragments. Your correction will use the selected font."
-        : "Visual correction only. The old text will be covered and may still be searchable. Do not use this to redact information.";
+    $("warning").textContent = o.ocr
+      ? "Check the recognized text before applying. The correction covers the scanned line."
+      : o.native
+        ? "Original font · " +
+          o.native.label +
+          " · " +
+          o.size.toFixed(1) +
+          " pt"
+        : o.fragments
+          ? "This line uses several text fragments. Your correction will use the selected font."
+          : "Visual correction only. The old text will be covered and may still be searchable. Do not use this to redact information.";
   erase.hidden = !o.text;
   $("value").value = o.text;
   $("writing").querySelector("h2").textContent = o.text
@@ -1262,7 +1273,8 @@ async function buildPDF(sequence = order()) {
   const writeText = textWriter(output);
   for (const [index, { id: num }] of sequence.entries()) {
     const local = items.filter((i) => i.n === num);
-    if (!local.length) continue;
+    if (!local.some((o) => !o.ocr || !o.original || o.deleted || o.hidden))
+      continue;
     const { view, hits } = pages.get(num),
       page = output.getPage(index);
     function location(o) {
@@ -2193,6 +2205,9 @@ function renderLayers() {
       (h) => items.find((i) => i.id === h.id) || { ...h, original: true },
     )
     .filter((o) => !o.deleted);
+  base.push(
+    ...items.filter((o) => o.n === n && o.ocr && o.original && !o.deleted),
+  );
   const stack = [...base, ...overlays()].reverse();
   layerRows(list, stack, {
     select(o) {
@@ -2362,7 +2377,7 @@ function rewritePage(page, view, hits, edits) {
   const masks = [],
     changes = [];
   for (const o of edits) {
-    const h = hits.find((hit) => hit.id === o.id);
+    const h = o.ocr ? o : hits.find((hit) => hit.id === o.id);
     if (!h) continue;
     if (o.hidden || o.deleted) {
       if (!h.native && !h.embedded && !h.fragments) masks.push([h, o.cover]);
@@ -2391,3 +2406,89 @@ function rewritePage(page, view, hits, edits) {
     });
   }
 }
+
+let ocrTask;
+click("ocr", () => {
+  if (busy) return;
+  $("ocrStatus").textContent = "";
+  $("ocrBar").hidden = true;
+  $("ocrDialog").showModal();
+});
+click("ocrCancel", () => {
+  if (ocrTask) ocrTask.abort();
+  else $("ocrDialog").close();
+});
+$("ocrDialog").oncancel = (e) => {
+  if (ocrTask) {
+    e.preventDefault();
+    ocrTask.abort();
+  }
+};
+click("ocrStart", async () => {
+  if (busy) return;
+  busy = true;
+  const controller = new AbortController();
+  ocrTask = controller;
+  $("ocrStart").disabled = $("ocrScope").disabled = true;
+  $("ocrBar").hidden = false;
+  const progress = (message, value) => {
+    $("ocrStatus").textContent = message;
+    $("ocrBar").value = value;
+  };
+  try {
+    const list = $("ocrScope").value === "all" ? order() : [entry(n)];
+    const targets = [];
+    progress("Checking pages...", 0);
+    for (const p of list) {
+      controller.signal.throwIfAborted();
+      if (!p.src || items.some((o) => o.n === p.id && o.ocr && o.original))
+        continue;
+      if (!pages.has(p.id)) await render(p.id, true);
+      targets.push({
+        id: p.id,
+        page: () => doc.getPage(p.src),
+        hits: pages.get(p.id).hits,
+      });
+    }
+    if (!targets.length) {
+      progress("No new scanned pages. Click a highlighted line to edit it.", 0);
+      return;
+    }
+    progress("Preparing recognition...", 0);
+    const { recognizePages } = await import("./ocr.js");
+    controller.signal.throwIfAborted();
+    const lines = await recognizePages(targets, controller.signal, progress);
+    controller.signal.throwIfAborted();
+    if (!lines.length) {
+      progress(
+        "No additional English text found. Try a clearer, upright scan.",
+        1,
+      );
+      return;
+    }
+    stopDrawing();
+    if (selecting) $("selectText").click();
+    setMulti(false);
+    selected = null;
+    checkpoint();
+    items.push(...lines);
+    paint();
+    $("ocrDialog").close();
+    toast(
+      "Recognized " +
+        lines.length +
+        " lines. Click a highlighted line to edit.",
+    );
+  } catch (error) {
+    if (controller.signal.aborted) $("ocrDialog").close();
+    else {
+      console.error(error);
+      progress("Unable to recognize text. Try again on a single page.", 0);
+    }
+  } finally {
+    $("ocrBar").hidden = true;
+    $("ocrStart").disabled = $("ocrScope").disabled = false;
+    busy = false;
+    ocrTask = null;
+  }
+});

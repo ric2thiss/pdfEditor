@@ -185,7 +185,7 @@
           accept=".pdf,application/pdf"
         /><button id="layers">Layers</button
         ><button id="merge">Merge PDF</button
-        ><button id="split">Split PDF</button
+        ><button id="split">Split PDF</button><button id="ocr">OCR</button
         ><button id="compress">Compress</button
         ><input
           hidden
@@ -386,6 +386,26 @@
           ><button class="primary">Apply</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="ocrDialog">
+      <h2>Recognize scanned text</h2>
+      <p>
+        Read printed English text on this device. Click a highlighted line to
+        review it and correct spelling. Changes cover the original image with
+        editable text.
+      </p>
+      <label
+        >Scan<select id="ocrScope">
+          <option value="current">Current page</option>
+          <option value="all">All pages</option>
+        </select></label
+      >
+      <progress id="ocrBar" max="1" hidden></progress
+      ><small id="ocrStatus" role="status"></small>
+      <div>
+        <button id="ocrCancel">Cancel</button
+        ><button id="ocrStart" class="primary">Recognize text</button>
+      </div>
     </dialog>
     <dialog id="compressDialog">
       <h2>Compress PDF</h2>

@@ -951,6 +951,100 @@ try {
     JSON.stringify(words),
   );
   await fallback.destroy();
+
+  await p.reload();
+  const scan = await PDFDocument.create();
+  for (const title of ["Project aggreement", "Delivery instructions"]) {
+    const png = await p.evaluate((title) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1200;
+      canvas.height = 1500;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, 1200, 1500);
+      ctx.fillStyle = "black";
+      ctx.font = "56px Arial";
+      ctx.fillText(title, 100, 200);
+      ctx.font = "36px Arial";
+      ctx.fillText("Prepared for Taylor Smith", 100, 320);
+      ctx.fillText("Keep this line unchanged.", 100, 400);
+      return canvas.toDataURL();
+    }, title);
+    const image = await scan.embedPng(png);
+    scan
+      .addPage([600, 750])
+      .drawImage(image, { x: 0, y: 0, width: 600, height: 750 });
+  }
+  await p.setInputFiles("#pdf", {
+    name: "scanned.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await scan.save()),
+  });
+  await atPage("1 / 2");
+  assert.equal(await p.locator(".hit").count(), 0);
+  await p.click("#ocr");
+  await p.evaluate(() => {
+    document.querySelector("#ocrStart").click();
+    document.querySelector("#ocrCancel").click();
+  });
+  await p.waitForSelector("#ocrDialog", { state: "hidden" });
+  assert.equal(await p.locator(".ocrLine").count(), 0);
+  await p.click("#ocr");
+  await p.click("#ocrStart");
+  await p.waitForSelector(".ocrLine", { timeout: 60000 });
+  await p.click("#next");
+  await atPage("2 / 2");
+  assert.equal(await p.locator(".ocrLine").count(), 0);
+  await p.click("#prev");
+  await atPage("1 / 2");
+  await p.click("#undo");
+  assert.equal(await p.locator(".ocrLine").count(), 0);
+  await p.click("#ocr");
+  await p.selectOption("#ocrScope", "all");
+  await p.click("#ocrStart");
+  await p.waitForSelector(".ocrLine", { timeout: 60000 });
+  const recognized = p.locator(".ocrLine").filter({ hasText: "Project" });
+  await recognized.click();
+  assert.match(await p.inputValue("#value"), /Project/i);
+  await p.fill("#value", "Project agreement");
+  await p.click("#form .primary");
+  await p.waitForSelector(".item.selected");
+  await p.click("#undo");
+  await recognized.waitFor();
+  await p.click("#redo");
+  await p.waitForSelector(".item.selected, .item");
+  await p.click("#save");
+  await p.fill("#projectName", "Scanned draft");
+  await p.click("#saveForm .primary");
+  await p.click("#returnHome");
+  await p
+    .locator("#drafts button")
+    .filter({ hasText: "Scanned draft" })
+    .click();
+  await atPage("1 / 2");
+  await p.click("#next");
+  await atPage("2 / 2");
+  await p.locator(".ocrLine").filter({ hasText: "Delivery" }).waitFor();
+  const scanDownload = p.waitForEvent("download");
+  await p.click("#download");
+  const scannedData = await readFile(await (await scanDownload).path());
+  const checkedScan = await getDocument({ data: new Uint8Array(scannedData) })
+    .promise;
+  assert.equal(checkedScan.numPages, 2);
+  assert(
+    (await (await checkedScan.getPage(1)).getTextContent()).items.some(
+      (t) => t.str === "Project agreement",
+    ),
+  );
+  await checkedScan.destroy();
+  await p.reload();
+  await p.setInputFiles("#pdf", {
+    name: "result.pdf",
+    mimeType: "application/pdf",
+    buffer: scannedData,
+  });
+  await p.waitForSelector(".hit");
+  await p.screenshot({ path: "ocr.local", type: "png" });
   console.log("passed");
 } finally {
   await browser.close();

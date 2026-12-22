@@ -1128,3 +1128,28 @@ nav button[aria-pressed="true"],
 #layerList input {
   width: 100%;
 }
+#ocrBar {
+  width: 100%;
+  accent-color: var(--deep);
+  margin-top: 16px;
+}
+#ocrStatus {
+  display: block;
+}
+#layer .ocrLine {
+  z-index: 2;
+  cursor: text;
+  background: #1cbfa617;
+  outline: 1px dashed #04786d99;
+}
+#layer .ocrLine:hover {
+  background: #1cbfa632;
+  outline: 2px solid #04786d;
+}
+.selecting #layer .ocrLine {
+  background: none;
+  outline: none;
+}
+#ocr {
+  color: var(--deep);
+}
