@@ -122,8 +122,7 @@ function scan(page, images, view) {
                     start,
                     end: cursor.offset(),
                     name: operand.toString(),
-                    ax: a + b < 0 ? 1 : 0,
-                    ay: c + d < 0 ? 1 : 0,
+                    matrix: [a, b, c, d, e, f],
                   },
                 });
               }
@@ -312,6 +311,29 @@ export function replacement(hit, edit) {
     ? decimal(rise + dy) + " Ts " + show + " " + decimal(rise) + " Ts"
     : show;
 }
+function imagePlacement(h, o) {
+  if (o.deleted) return "";
+  const m = h.run.matrix,
+    k = o.w / h.w,
+    angle = ((o.rotation || 0) * Math.PI) / 180;
+  const c = k * Math.cos(angle),
+    s = k * Math.sin(angle);
+  const x = h.x + h.w / 2,
+    y = h.y + h.h / 2;
+  const transform = [
+    c,
+    s,
+    -s,
+    c,
+    o.x + o.w / 2 - c * x + s * y,
+    o.y + o.h / 2 - s * x - c * y,
+  ];
+  const local = Util.transform(
+    Util.inverseTransform(m),
+    Util.transform(transform, m),
+  );
+  return "q " + local.map(decimal).join(" ") + " cm " + h.run.name + " Do Q";
+}
 export function rewrite(page, hits, edits) {
   const ctx = page.doc.context,
     refs = streams(page),
@@ -320,20 +342,7 @@ export function rewrite(page, hits, edits) {
     const h = hits.find((h) => h.id === o.id),
       run = h.embedded ? h.run : h.native.run;
     if (!changes.has(run.index)) changes.set(run.index, []);
-    const k = o.w / h.w;
-    const value = h.embedded
-      ? "q " +
-        decimal(k) +
-        " 0 0 " +
-        decimal(k) +
-        " " +
-        decimal(run.ax * (1 - k)) +
-        " " +
-        decimal(run.ay * (1 - k)) +
-        " cm " +
-        run.name +
-        " Do Q"
-      : replacement(h, o);
+    const value = h.embedded ? imagePlacement(h, o) : replacement(h, o);
     changes.get(run.index).push({ ...run, value });
   }
   for (const [index, list] of changes) {

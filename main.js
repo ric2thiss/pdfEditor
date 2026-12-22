@@ -1,3 +1,4 @@
+import { handles, spin, contain } from "./transform.js";
 import "./shortcuts.js";
 import { editImage } from "./image.js";
 import {
@@ -595,6 +596,7 @@ function textCanvas(obj) {
   return { canvas, w: width, h: height };
 }
 function fit(obj) {
+  if (obj.rotation && !obj.text) return contain(obj, pages.get(obj.n).view);
   if (obj.original)
     return {
       ...obj,
@@ -626,6 +628,7 @@ function fit(obj) {
 }
 function position(el, o) {
   Object.assign(el.style, {
+    transform: o.rotation ? "rotate(" + o.rotation + "deg)" : "",
     left: o.x * scale + "px",
     top: o.y * scale + "px",
     width: o.w * scale + "px",
@@ -663,6 +666,15 @@ function textLayer(el, o) {
   });
   el.append(span);
 }
+function attachHandles(el, o) {
+  handles(el, o, {
+    view: current().view,
+    scale,
+    localDelta,
+    position,
+    commit: change,
+  });
+}
 function paint() {
   layer.replaceChildren();
   $("undo").disabled = !past.length;
@@ -677,8 +689,15 @@ function paint() {
   }
   function embeddedBox(o) {
     const el = box(o, "embedded");
-    el.title = "Resize image";
-    if (!selecting) el.onclick = () => resizeImage(o);
+    if (!selecting) {
+      el.onclick = (e) => {
+        if (e.target === el) {
+          selected = o;
+          paint();
+        }
+      };
+      if (selected?.id === o.id) attachHandles(el, o);
+    }
   }
   for (const h of current().hits) {
     const modified = local.find((i) => i.id === h.id);
@@ -707,7 +726,10 @@ function paint() {
     if (o.text) textLayer(el, o);
     if (!selecting) bind(el, o, false);
     el.dataset.id = o.id;
-    if (members().includes(o)) el.classList.add("selected");
+    if (members().includes(o)) {
+      el.classList.add("selected");
+      if (!o.text && members().length === 1) attachHandles(el, o);
+    }
   }
   controls();
   refresh(local.filter((o) => o.original));
@@ -715,6 +737,9 @@ function paint() {
 function controls() {
   $("properties").hidden = !selected;
   if (!selected) return;
+  for (const id of ["copy", "duplicate", "remove"])
+    $(id).hidden = !!selected.embedded;
+  $("edit").textContent = selected.text ? "Edit" : "Crop";
   const many = members().length > 1;
   $("group").hidden = !many;
   $("group").textContent = grouped() ? "Ungroup" : "Group";
@@ -746,7 +771,7 @@ function controls() {
 
 async function refresh(edits) {
   const key = JSON.stringify(
-    edits.map((o) => [o.id, o.x, o.y, o.w, o.text, o.deleted]),
+    edits.map((o) => [o.id, o.x, o.y, o.w, o.rotation, o.text, o.deleted]),
   );
   if (key === previewKey || (!edits.length && !previewKey)) return;
   previewKey = key;
@@ -1150,13 +1175,17 @@ async function buildPDF(sequence = order()) {
     const { view, hits } = pages.get(num),
       page = output.getPage(index);
     function location(o) {
-      const [x, y] = view.convertToPdfPoint(o.x, o.y + o.h);
+      const [dx, dy] = spin(-o.w / 2, o.h / 2, o.rotation);
+      const [x, y] = view.convertToPdfPoint(
+        o.x + o.w / 2 + dx,
+        o.y + o.h / 2 + dy,
+      );
       return {
         x,
         y,
         width: o.w / view.scale,
         height: o.h / view.scale,
-        rotate: degrees(view.rotation),
+        rotate: degrees(view.rotation - (o.rotation || 0)),
       };
     }
 
@@ -1310,11 +1339,63 @@ function resizePage(page, target) {
   page.setCropBox(left, bottom, w, h);
 }
 
-function openImage(o) {
+async function openImage(o) {
   const { width, height } = current().view;
-  return editImage({ ...o, maxWidth: width, maxHeight: height }, (result) =>
-    change(fit(result)),
-  );
+  if (!o.embedded)
+    return editImage({ ...o, maxWidth: width, maxHeight: height }, (result) =>
+      change(fit(result)),
+    );
+  // Render just this XObject, without overlapping text or the page background.
+  const hit = current().hits.find((h) => h.id === o.id);
+  const num = n;
+  let temp;
+  try {
+    const isolated = await PDFDocument.create();
+    const [copy] = await isolated.copyPages(source, [entry(n).src - 1]);
+    const page = isolated.addPage([hit.w, hit.h]);
+    page.node.set(PDFName.of("Resources"), copy.node.Resources());
+    const [a, b, c, d, e, f] = hit.run.matrix;
+    const matrix = [a, -b, c, -d, e - hit.x, hit.h - f + hit.y];
+    const stream = isolated.context.flateStream(
+      "q " + matrix.join(" ") + " cm " + hit.run.name + " Do Q",
+    );
+    page.node.set(PDFName.of("Contents"), isolated.context.register(stream));
+    temp = await reader.getDocument({ data: await isolated.save() }).promise;
+    const imagePage = await temp.getPage(1);
+    const viewport = imagePage.getViewport({
+      scale: Math.min(4, 2200 / Math.max(hit.w, hit.h)),
+    });
+    const canvas = surface(viewport.width, viewport.height);
+    await imagePage.render({ canvas, viewport, background: "rgba(0,0,0,0)" })
+      .promise;
+    if (num !== n) return;
+    await editImage(
+      {
+        id: crypto.randomUUID(),
+        n,
+        x: o.x,
+        y: o.y,
+        w: o.w,
+        h: o.h,
+        rotation: o.rotation,
+        src: canvas.toDataURL(),
+        maxWidth: width,
+        maxHeight: height,
+      },
+      (result) => {
+        checkpoint();
+        selected = fit(result);
+        items = items
+          .filter((i) => i.id !== o.id)
+          .concat({ ...o, deleted: true }, selected);
+        paint();
+      },
+    );
+  } catch {
+    toast("Could not open this embedded image for cropping.");
+  } finally {
+    await temp?.destroy();
+  }
 }
 
 let multi = false,
@@ -1454,6 +1535,8 @@ window.addEventListener("keydown", (e) => {
     paint();
     return;
   }
+  if (selected?.embedded && ["c", "d", "delete", "backspace"].includes(key))
+    return;
   if (!mod && selected && ["delete", "backspace"].includes(key)) {
     e.preventDefault();
     $("remove").click();
@@ -1874,7 +1957,7 @@ function resizeImage(o) {
       items = items.filter((i) => i.id !== o.id).concat(result);
       selected = null;
       paint();
-    } else change(result);
+    } else change(fit(result));
     $("resizeDialog").close();
   };
   $("resizeDialog").showModal();

@@ -50,14 +50,44 @@ export async function editImage(o, save) {
   $("tolerance").value = o.tolerance ?? 35;
   $("iw").value = o.w;
   $("ih").value = o.h;
-  function draw() {
+  const frame = $("cropFrame"),
+    stage = $("cropStage");
+  frame.replaceChildren();
+  for (const side of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
+    const handle = document.createElement("span");
+    handle.className = "cropPoint " + side;
+    handle.dataset.side = side;
+    frame.append(handle);
+  }
+  canvas.width = full.w;
+  canvas.height = full.h;
+  function draw(dragging = false) {
     const { x, y, w, h } = crop;
-    canvas.width = w;
-    canvas.height = h;
-    ctx.drawImage(img, x, y, w, h, 0, 0, w, h);
-    $("toleranceRow").hidden = !$("clearBg").checked;
-    if ($("clearBg").checked)
-      removeBackground(ctx, w, h, +$("tolerance").value);
+    let result;
+    if (!dragging) {
+      result = document.createElement("canvas");
+      result.width = w;
+      result.height = h;
+      const out = result.getContext("2d", { willReadFrequently: true });
+      out.drawImage(img, x, y, w, h, 0, 0, w, h);
+      $("toleranceRow").hidden = !$("clearBg").checked;
+      if ($("clearBg").checked)
+        removeBackground(out, w, h, +$("tolerance").value);
+    }
+    ctx.clearRect(0, 0, full.w, full.h);
+    ctx.drawImage(img, 0, 0);
+    ctx.fillStyle = "#061820a6";
+    ctx.fillRect(0, 0, full.w, full.h);
+    ctx.clearRect(x, y, w, h);
+    if (result) ctx.drawImage(result, x, y);
+    else ctx.drawImage(img, x, y, w, h, x, y, w, h);
+    Object.assign(frame.style, {
+      left: (100 * x) / full.w + "%",
+      top: (100 * y) / full.h + "%",
+      width: (100 * w) / full.w + "%",
+      height: (100 * h) / full.h + "%",
+    });
+    return result;
   }
   function resize(byWidth) {
     let w = byWidth ? +$("iw").value : (+$("ih").value * crop.w) / crop.h;
@@ -68,65 +98,61 @@ export async function editImage(o, save) {
   }
   $("iw").onchange = () => resize(true);
   $("ih").onchange = () => resize(false);
-  $("clearBg").onchange = $("tolerance").oninput = draw;
+  $("clearBg").onchange = $("tolerance").oninput = () => draw();
   $("uncrop").onclick = () => {
     crop = full;
     resize(true);
     draw();
   };
-  function point(e) {
-    const rect = canvas.getBoundingClientRect();
-    return [
-      Math.round(
-        crop.w * Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
-      ),
-      Math.round(
-        crop.h * Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
-      ),
-    ];
-  }
-  function rect(e) {
-    const [x, y] = point(e);
-    return {
-      x: Math.min(x, start[0]),
-      y: Math.min(y, start[1]),
-      w: Math.abs(x - start[0]),
-      h: Math.abs(y - start[1]),
-    };
-  }
-  let snapshot;
-  canvas.onpointerdown = (e) => {
-    if (!e.isPrimary) return;
-    canvas.setPointerCapture(e.pointerId);
-    start = point(e);
-    snapshot = ctx.getImageData(0, 0, crop.w, crop.h);
+  const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
+  stage.onpointerdown = (e) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    e.preventDefault();
+    stage.setPointerCapture(e.pointerId);
+    const r = canvas.getBoundingClientRect();
+    const side = e.target.dataset.side || "move";
+    start = { x: e.clientX, y: e.clientY, side, r, box: crop };
   };
-  canvas.onpointermove = (e) => {
+  stage.onpointermove = (e) => {
     if (!start || !e.isPrimary) return;
-    const { x, y, w, h } = rect(e);
-    ctx.putImageData(snapshot, 0, 0);
-    ctx.fillStyle = "#0008";
-    ctx.beginPath();
-    ctx.rect(0, 0, crop.w, crop.h);
-    ctx.rect(x, y, w, h);
-    ctx.fill("evenodd");
+    const { r, box, side } = start;
+    const dx = Math.round(((e.clientX - start.x) * full.w) / r.width),
+      dy = Math.round(((e.clientY - start.y) * full.h) / r.height);
+    let { x, y, w, h } = box;
+    if (side === "move") {
+      x = clamp(x + dx, 0, full.w - w);
+      y = clamp(y + dy, 0, full.h - h);
+    } else {
+      let right = x + w,
+        bottom = y + h;
+      const minW = Math.min(w, Math.ceil((32 * full.w) / r.width)),
+        minH = Math.min(h, Math.ceil((32 * full.h) / r.height));
+      if (side.includes("w")) x = clamp(x + dx, 0, right - minW);
+      if (side.includes("n")) y = clamp(y + dy, 0, bottom - minH);
+      if (side.includes("e")) right = clamp(right + dx, x + minW, full.w);
+      if (side.includes("s")) bottom = clamp(bottom + dy, y + minH, full.h);
+      w = right - x;
+      h = bottom - y;
+    }
+    crop = { x, y, w, h };
+    resize(true);
+    draw(true);
   };
-  canvas.onpointercancel = () => {
-    start = snapshot = null;
+  stage.onpointerup = () => {
+    start = null;
     draw();
   };
-  canvas.onpointerup = (e) => {
-    if (!start || !e.isPrimary) return;
-    const r = rect(e);
-    if (r.w >= 2 && r.h >= 2) {
-      crop = { ...r, x: crop.x + r.x, y: crop.y + r.y };
+  stage.onpointercancel = () => {
+    if (start) {
+      crop = start.box;
+      start = null;
       resize(true);
+      draw();
     }
-    canvas.onpointercancel();
   };
   $("photoForm").onsubmit = (e) => {
     e.preventDefault();
-    draw();
+    const result = draw();
     const w = +$("iw").value,
       h = +$("ih").value;
     save({
@@ -135,7 +161,7 @@ export async function editImage(o, save) {
       crop,
       clearBg: $("clearBg").checked,
       tolerance: +$("tolerance").value,
-      src: canvas.toDataURL(),
+      src: result.toDataURL(),
       w,
       h,
       x: o.x + (o.w - w) / 2,

@@ -824,3 +824,177 @@ nav button[aria-pressed="true"],
 #resizeDialog input {
   width: 130px;
 }
+#appLinks a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+#appLinks a svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  fill: none;
+}
+.item.selected,
+.embedded.selected {
+  z-index: 4;
+  outline: 2px solid #008a99;
+}
+.embedded {
+  cursor: pointer;
+}
+.gripPoint,
+.cropPoint {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+}
+.gripPoint:before,
+.cropPoint:before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 4px #132f4777;
+  border: 2px solid #008a99;
+}
+.nw {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.ne {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+.sw {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+.se {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+.n {
+  left: 50%;
+  top: 0;
+  cursor: ns-resize;
+}
+.s {
+  left: 50%;
+  top: 100%;
+  cursor: ns-resize;
+}
+.w {
+  left: 0;
+  top: 50%;
+  cursor: ew-resize;
+}
+.e {
+  left: 100%;
+  top: 50%;
+  cursor: ew-resize;
+}
+.gripPoint.rotate {
+  left: 50%;
+  top: -29px;
+  color: #006471;
+  border: 1px solid #008a99;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px #0003;
+  cursor: grab;
+}
+.gripPoint.rotate:before {
+  position: absolute;
+  top: 100%;
+  width: 2px;
+  height: 15px;
+  border: 0;
+  background: #008a99;
+}
+.gripPoint.rotate svg {
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+.transformValue {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: white;
+  background: #103744;
+  padding: 4px 7px;
+  font-size: 12px;
+  border-radius: 5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#cropStage {
+  width: fit-content;
+  max-width: 100%;
+  margin: 20px auto;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+#preview {
+  margin: 0;
+  cursor: move;
+}
+#cropFrame {
+  position: absolute;
+  cursor: move;
+  outline: 2px solid white;
+  box-shadow: 0 0 3px #0007;
+  background:
+    linear-gradient(
+      90deg,
+      transparent 33%,
+      #fffb 33%,
+      #fffb calc(33% + 1px),
+      transparent calc(33% + 1px),
+      transparent 66%,
+      #fffb 66%,
+      #fffb calc(66% + 1px),
+      transparent calc(66% + 1px)
+    ),
+    linear-gradient(
+      transparent 33%,
+      #fffb 33%,
+      #fffb calc(33% + 1px),
+      transparent calc(33% + 1px),
+      transparent 66%,
+      #fffb 66%,
+      #fffb calc(66% + 1px),
+      transparent calc(66% + 1px)
+    );
+}
+.cropPoint:before {
+  border-radius: 3px;
+  border: 1px solid #1237;
+}
+.cropPoint.n:before,
+.cropPoint.s:before {
+  width: 20px;
+  height: 6px;
+}
+.cropPoint.e:before,
+.cropPoint.w:before {
+  height: 20px;
+  width: 6px;
+}

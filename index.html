@@ -36,15 +36,23 @@
           href="https://editmysignature-ric.vercel.app/"
           target="_blank"
           rel="noopener noreferrer"
-          >Edit My Signature &#8599;</a
-        >
+          >Edit My Signature
+          <i data-lucide="arrow-up-right" aria-hidden="true"></i
+        ></a>
         <a
           id="designerApp"
           href="https://designmypdf-ric.vercel.app/"
           target="_blank"
           rel="noopener noreferrer"
-          >Design My PDF &#8599;</a
-        >
+          >Design My PDF <i data-lucide="arrow-up-right" aria-hidden="true"></i
+        ></a>
+        <a
+          id="photoApp"
+          href="https://editmyphoto-ric.vercel.app/"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Edit My Photo <i data-lucide="arrow-up-right" aria-hidden="true"></i
+        ></a>
       </aside>
       <button id="settings" aria-label="Settings">
         <i data-lucide="settings-2"></i><span>Settings</span>
@@ -443,8 +451,13 @@
     <dialog id="photoDialog">
       <form id="photoForm">
         <h2>Edit image</h2>
-        <canvas id="preview"></canvas>
-        <small>Drag across the image to crop. Press Enter to apply.</small>
+        <article id="cropStage">
+          <canvas id="preview"></canvas>
+          <aside id="cropFrame"></aside>
+        </article>
+        <small
+          >Drag edges to crop or move the frame. Press Enter to apply.</small
+        >
         <div>
           <button type="button" id="uncrop">Reset crop</button
           ><label

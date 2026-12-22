@@ -80,10 +80,16 @@ try {
   });
   await p.waitForSelector("#photoDialog[open]");
   const preview = await p.locator("#preview").boundingBox();
-  await p.mouse.move(preview.x + 20, preview.y + 20);
+  await p.locator(".cropPoint.nw").hover();
   await p.mouse.down();
   await p.mouse.move(preview.x + 150, preview.y + 120);
   await p.mouse.up();
+  const crop = await p.locator("#cropFrame").boundingBox();
+  await p.mouse.move(crop.x + 50, crop.y + 45);
+  await p.mouse.down();
+  await p.mouse.move(crop.x + 15, crop.y + 25);
+  await p.mouse.up();
+  assert((await p.locator("#cropFrame").boundingBox()).x < crop.x);
   await p.check("#clearBg");
   await p.fill("#iw", "120");
   await p.keyboard.press("Enter");
@@ -93,10 +99,40 @@ try {
   await p.click("#edit");
   assert(await p.isChecked("#clearBg"));
   assert.equal(+(await p.inputValue("#iw")), 120);
-  assert(await p.locator("#preview").evaluate((c) => c.width < 1000));
+  assert((await p.locator("#cropFrame").boundingBox()).width < preview.width);
   await p.click("#uncrop");
   assert.equal(await p.locator("#preview").evaluate((c) => c.width), 1000);
   await p.keyboard.press("Escape");
+  async function transformSelected() {
+    const selected = p
+      .locator(".selected")
+      .filter({ has: p.locator(".gripPoint") });
+    const before = await selected.boundingBox();
+    await selected.locator(".se").hover();
+    await p.mouse.down();
+    await p.mouse.move(
+      before.x + before.width + 25,
+      before.y + before.height + 20,
+      { steps: 4 },
+    );
+    await p.mouse.up();
+    const bigger = await selected.boundingBox();
+    assert(bigger.width > before.width);
+    await selected.locator(".rotate").hover();
+    await p.mouse.down();
+    await p.mouse.move(
+      bigger.x + bigger.width + 20,
+      bigger.y + bigger.height / 2,
+      { steps: 5 },
+    );
+    await p.mouse.up();
+    assert(
+      await selected.evaluate((el) => el.style.transform === "rotate(90deg)"),
+    );
+  }
+  await transformSelected();
+  await p.click("#undo");
+  await p.click("#undo");
   await p.click("#sheet");
   await p.selectOption("#preset", "Long bond");
   await p.click("#paperForm .primary");
@@ -261,6 +297,10 @@ try {
   const shapes = p.locator(".item");
   assert.equal(await shapes.count(), 2);
   await shapes.first().click();
+  await transformSelected();
+  await p.click("#undo");
+  await p.click("#undo");
+  await shapes.first().click();
   await shapes.last().click({ modifiers: ["Shift"] });
   await p.keyboard.press("Control+g");
   assert.equal(await p.textContent("#group"), "Ungroup");
@@ -294,7 +334,15 @@ try {
   assert.equal(await shapes.count(), 2);
   await p.click("#returnHome");
   assert.equal(await p.locator("#newDoc").count(), 0);
-  await p.click("#apps");
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.tap("#apps");
+  await p.screenshot({ type: "png", path: "apps.local" });
+  await p.setViewportSize({ width: 1100, height: 850 });
+  assert.equal(await p.locator("#appLinks a svg").count(), 3);
+  assert.equal(
+    await p.getAttribute("#photoApp", "href"),
+    "https://editmyphoto-ric.vercel.app/",
+  );
   assert.equal(
     await p.getAttribute("#signatureApp", "href"),
     "https://editmysignature-ric.vercel.app/",
@@ -593,6 +641,7 @@ try {
     buffer: Buffer.from(await photoDoc.save()),
   });
   await p.click(".embedded");
+  await p.click("#resize");
   await p.fill("#resizeWidth", "200");
   await p.click("#resizeForm .primary");
   await p.click("#add");
@@ -613,6 +662,7 @@ try {
     buffer: await readFile(await project.path()),
   });
   await p.click(".embedded");
+  await p.click("#resize");
   assert.equal(await p.inputValue("#resizeWidth"), "200");
   await p.keyboard.press("Escape");
   await p.click(".item");
@@ -646,6 +696,37 @@ try {
     ),
   );
   await check.destroy();
+  await p.click(".embedded");
+  await transformSelected();
+  await p.click("#edit");
+  await p.waitForSelector("#cropFrame");
+  await p.locator(".cropPoint.nw").hover();
+  await p.mouse.down();
+  const cropBox = await p.locator("#cropStage").boundingBox();
+  await p.mouse.move(cropBox.x + 30, cropBox.y + 35);
+  await p.mouse.up();
+  await p.keyboard.press("Enter");
+  await p.waitForSelector(".selected img");
+
+  const rotatedDownload = p.waitForEvent("download");
+  await p.click("#download");
+  const rotatedFile = await getDocument({
+    data: new Uint8Array(await readFile(await (await rotatedDownload).path())),
+    useSystemFonts: true,
+  }).promise;
+  try {
+    const ops = await (await rotatedFile.getPage(1)).getOperatorList();
+    assert(
+      ops.fnArray.some(
+        (op, i) =>
+          op === OPS.transform &&
+          Math.abs(ops.argsArray[i][0]) < 0.0001 &&
+          Math.abs(ops.argsArray[i][1] + 1) < 0.0001,
+      ),
+    );
+  } finally {
+    await rotatedFile.destroy();
+  }
   console.log("passed");
 } finally {
   await browser.close();

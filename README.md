@@ -36,6 +36,8 @@ With a PDF open, choose Merge PDF (J) to append another unlocked PDF. Organize o
 
 ## Editing
 
+Select a photo or shape to drag its corners or turn the rotation handle. Hold Shift to snap to 15-degree steps. Crop opens an adjustable frame with eight handles. Drag the frame to reposition it, then press Enter to apply. Cropping an embedded photo creates an editable raster copy.
+
 - Choose a PDF or open the sample. Hold horizontal text for about half a second and release to edit, or continue dragging to move it.
 - Add text, a drawn signature or an image. Drag to position. Tap an item to change its size, edit text, change the font or color, or delete it. Size controls image width for images and signatures.
 - New text is saved as searchable PDF text. Paperik reuses a compatible page font or selects an embedded font. Choose Arimo, Tinos, Cousine, Lora, Nunito, Lato, Montserrat, Open Sans, Roboto, Playfair Display, Merriweather, Oswald or Raleway for portable formatting. The full fonts and their licenses are in public/fonts, sourced from the corresponding @expo-google-fonts packages.

@@ -50,6 +50,7 @@ const commands = {
   clear: ["Clear your signature", "Enter"],
   use: ["Insert your signature", "Enter"],
   signatureApp: ["Open Edit My Signature in a new tab", "S"],
+  photoApp: ["Open Edit My Photo in a new tab", "P"],
   designerApp: ["Open Design My PDF in a new tab", "D"],
 };
 const actions = {
