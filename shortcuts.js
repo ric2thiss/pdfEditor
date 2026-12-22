@@ -14,6 +14,8 @@ const commands = {
   add: ["Add a text box", "T"],
   sign: ["Draw a signature", "S"],
   picture: ["Insert and edit an image", "I"],
+  shapes: ["Create a preset or custom shape", "Q"],
+  compress: ["Compare PDF compression levels", "5"],
   draw: ["Toggle the drawing tools", "B"],
   multi: ["Select several objects", "V"],
   paste: ["Paste copied items or text", "Ctrl+V"],

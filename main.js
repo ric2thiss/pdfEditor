@@ -10,7 +10,7 @@ import {
   popGraphicsState,
 } from "pdf-lib";
 import { choices, loadFace, canReuse, textWriter } from "./added.js";
-import { indexText, replacement, rewrite } from "./native.js";
+import { imageHits, indexText, replacement, rewrite } from "./native.js";
 let source,
   revision = 0,
   previewKey;
@@ -248,6 +248,27 @@ async function openFile(file, draft) {
   busy = true;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
+    if (!draft && /\.paperik$/i.test(file.name)) {
+      const length = new DataView(bytes.buffer).getUint32(0);
+      const project = JSON.parse(
+        new TextDecoder().decode(bytes.subarray(4, 4 + length)),
+      );
+      if (project.format !== "Paperik-1" || !Array.isArray(project.items))
+        throw Error("Invalid project");
+      for (const o of project.items) {
+        if (
+          o.native ||
+          o.members ||
+          (o.choice && o.choice !== "pdf" && !choices.includes(o.choice))
+        )
+          throw Error("Invalid item");
+        for (const src of [o.source, o.src])
+          if (src && !/^data:image\/png;base64,/.test(src))
+            throw Error("Invalid image");
+      }
+      draft = project;
+      bytes = bytes.slice(4 + length);
+    }
     source = await PDFDocument.load(bytes.slice());
     doc = await reader.getDocument({
       data: bytes.slice(),
@@ -255,7 +276,7 @@ async function openFile(file, draft) {
       useSystemFonts: true,
       isEvalSupported: false,
     }).promise;
-    $("filename").textContent = file.name;
+    $("filename").textContent = draft ? draft.name + ".pdf" : file.name;
     $("start").hidden = document.querySelector("footer").hidden = true;
     $("exports").hidden = $("editor").hidden = false;
 
@@ -405,6 +426,11 @@ async function render(num, indexOnly = false, needsFonts = false) {
           counts.get(b.font + "-" + b.size) - counts.get(a.font + "-" + a.size),
       );
     const common = ranked.find((h) => h.native?.run.resource) || ranked[0];
+    try {
+      hits.push(...imageHits(source.getPage(descriptor.src - 1), view, num));
+    } catch {
+      /* Unsupported content streams remain visible. */
+    }
     pages.set(num, { view, hits, common });
   }
   if (indexOnly) return;
@@ -649,15 +675,28 @@ function paint() {
     layer.append(el);
     return el;
   }
+  function embeddedBox(o) {
+    const el = box(o, "embedded");
+    el.title = "Resize image";
+    if (!selecting) el.onclick = () => resizeImage(o);
+  }
   for (const h of current().hits) {
     const modified = local.find((i) => i.id === h.id);
     if (modified) continue;
+    if (h.embedded) {
+      embeddedBox(h);
+      continue;
+    }
     const hit = box(h, "hit");
     textLayer(hit, h);
     if (!selecting) bind(hit, h, true);
   }
   for (const o of local) {
     if (o.deleted) continue;
+    if (o.embedded) {
+      embeddedBox(o);
+      continue;
+    }
     const el = box(o, "item");
     if (!o.original)
       el.append(
@@ -680,6 +719,7 @@ function controls() {
   $("group").hidden = !many;
   $("group").textContent = grouped() ? "Ungroup" : "Group";
   $("edit").hidden = many;
+  $("resize").hidden = many || !!selected.text;
   if (many) {
     for (const id of ["family", "ink", "size"]) $(id).hidden = true;
     return;
@@ -687,6 +727,7 @@ function controls() {
   for (const id of ["family", "ink"]) $(id).hidden = !selected.text;
   for (const id of ["family", "ink", "size"])
     $(id).hidden = !!selected.original || (!selected.text && id !== "size");
+  $("resize").hidden = !!selected.text;
   $("size").min = selected.text ? 1 : 0.01;
   $("size").step = "any";
   $("size").max = selected.text ? 500 : Math.ceil(current().view.width);
@@ -705,7 +746,7 @@ function controls() {
 
 async function refresh(edits) {
   const key = JSON.stringify(
-    edits.map((o) => [o.id, o.x, o.y, o.text, o.deleted]),
+    edits.map((o) => [o.id, o.x, o.y, o.w, o.text, o.deleted]),
   );
   if (key === previewKey || (!edits.length && !previewKey)) return;
   previewKey = key;
@@ -1647,6 +1688,22 @@ $("saveForm").onsubmit = async (e) => {
         : null;
       return { ...o, nativeId };
     });
+    if (e.submitter?.id === "portable") {
+      const meta = new TextEncoder().encode(
+        JSON.stringify({ format: "Paperik-1", name, n, items: stored }),
+      );
+      const header = new ArrayBuffer(4);
+      new DataView(header).setUint32(0, meta.length);
+      downloadFile(
+        new File([header, meta, bytes], name + ".paperik", {
+          type: "application/octet-stream",
+        }),
+      );
+      savedItems = snapshot;
+      $("saveDialog").close();
+      toast("Editable Paperik copy ready.");
+      return;
+    }
     await saveDraft({ id, name, bytes, n, items: stored });
     projectId = id;
     savedItems = snapshot;
@@ -1794,3 +1851,79 @@ $("splitForm").onsubmit = async (e) => {
     $("splitForm").inert = false;
   }
 };
+import { compressPDF } from "./compress.js";
+click("resize", () => resizeImage(selected));
+function resizeImage(o) {
+  const width = $("resizeWidth"),
+    height = $("resizeHeight");
+  const max = Math.min(
+    current().view.width - o.x,
+    ((current().view.height - o.y) * o.w) / o.h,
+  );
+  width.max = max;
+  height.max = (max * o.h) / o.w;
+  width.value = o.w;
+  height.value = o.h;
+  width.oninput = () => (height.value = (width.value * o.h) / o.w);
+  height.oninput = () => (width.value = (height.value * o.w) / o.h);
+  $("resizeForm").onsubmit = (e) => {
+    e.preventDefault();
+    const result = { ...o, w: +width.value, h: +height.value };
+    if (o.embedded) {
+      checkpoint();
+      items = items.filter((i) => i.id !== o.id).concat(result);
+      selected = null;
+      paint();
+    } else change(result);
+    $("resizeDialog").close();
+  };
+  $("resizeDialog").showModal();
+}
+let generation = 0,
+  originalFile,
+  compressedFile;
+const sizeLabel = (length) => length.toLocaleString() + " bytes";
+click("compress", () => {
+  if (busy) return;
+  originalFile = items.length ? buildPDF() : Promise.resolve(bytes);
+  $("compressDialog").showModal();
+  compareSizes();
+});
+$("quality").onchange = compareSizes;
+$("compressDialog").onclose = () => {
+  generation++;
+  originalFile = compressedFile = null;
+};
+async function compareSizes() {
+  const version = ++generation;
+  $("compressed").disabled = true;
+  $("saving").textContent = "Calculating sizes...";
+  $("beforeSize").textContent = $("afterSize").textContent = "...";
+  try {
+    const input = await originalFile;
+    if (version !== generation) return;
+    $("beforeSize").textContent = sizeLabel(input.length);
+    const result = await compressPDF(input, $("quality").value);
+    if (version !== generation) return;
+    compressedFile = result;
+    $("afterSize").textContent = sizeLabel(result.length);
+    $("saving").textContent =
+      result.length < input.length
+        ? ((1 - result.length / input.length) * 100).toFixed(1) + "% smaller"
+        : "No size reduction at this level. Download keeps the original quality.";
+    $("compressed").disabled = false;
+  } catch {
+    if (version === generation)
+      $("saving").textContent = "Could not compress this PDF.";
+  }
+}
+click("compressed", () => {
+  downloadFile(
+    new File(
+      [compressedFile],
+      $("filename").textContent.replace(/\.pdf$/i, "") + "-compressed.pdf",
+      { type: "application/pdf" },
+    ),
+  );
+  $("compressDialog").close();
+});

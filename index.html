@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <link rel="icon" href="/icon.svg" />
-    <title>Paperink — PDF editor</title>
+    <title>Paperik — PDF editor</title>
   </head>
   <body>
     <header>
@@ -18,7 +18,7 @@
             d="M1 7 21 1v5L6 11v20l-5-2zm8 6 23-7-7 21-16 6zm5 4v8l8-9z"
             fill-rule="evenodd"
           /></svg
-        >Paperink
+        >Paperik
       </button>
       <span id="filename"></span>
       <div id="exports" hidden>
@@ -134,9 +134,9 @@
             />
           </svg>
           <button class="primary" id="choose">
-            <i data-lucide="upload"></i>Choose PDF
+            <i data-lucide="upload"></i>Open PDF or .paperik
           </button>
-          <small>or drag and drop a PDF here</small>
+          <small>or drop a PDF or Paperik project here</small>
         </div>
         <button id="sample">
           <i data-lucide="file-text"></i>Try a sample PDF<i
@@ -156,7 +156,8 @@
         ><button id="add"><i data-lucide="type"></i>Text</button
         ><button id="sign"><i data-lucide="signature"></i>Sign</button
         ><button id="picture"><i data-lucide="image"></i>Image</button>
-        <button id="draw" aria-pressed="false">Draw</button>
+        <button id="draw" aria-pressed="false">Draw</button
+        ><button id="shapes" aria-pressed="false">Shapes</button>
         <button
           id="multi"
           aria-pressed="false"
@@ -169,6 +170,7 @@
         ><button id="insertPage">+ Add page</button
         ><button id="merge">Merge PDF</button
         ><button id="split">Split PDF</button
+        ><button id="compress">Compress</button
         ><input
           hidden
           id="mergeFile"
@@ -183,6 +185,9 @@
           <option>Rectangle</option>
           <option>Ellipse</option>
           <option>Triangle</option>
+          <option>Diamond</option>
+          <option>Star</option>
+          <option>Hexagon</option>
           <option>Custom shape</option>
         </select>
         <input
@@ -202,7 +207,8 @@
       </nav>
       <div id="properties" hidden>
         <button id="copy">Copy</button><button id="duplicate">Duplicate</button
-        ><button id="group">Group</button><button id="edit">Edit</button
+        ><button id="group">Group</button><button id="resize">Resize</button
+        ><button id="edit">Edit</button
         ><select id="family" aria-label="Font"></select
         ><input
           id="size"
@@ -248,12 +254,12 @@
         </button>
       </nav>
     </div>
-    <input hidden type="file" id="pdf" accept=".pdf,application/pdf" /><input
+    <input
       hidden
       type="file"
-      id="photo"
-      accept="image/*"
-    />
+      id="pdf"
+      accept=".pdf,.paperik,application/pdf"
+    /><input hidden type="file" id="photo" accept="image/*" />
     <dialog id="splitDialog">
       <form id="splitForm">
         <h2>Split PDF</h2>
@@ -311,9 +317,58 @@
       </div>
       <article id="grid"></article>
     </dialog>
+
+    <dialog id="resizeDialog">
+      <form id="resizeForm">
+        <h2>Resize image</h2>
+        <label
+          >Width (pt)<input
+            id="resizeWidth"
+            type="number"
+            min="1"
+            step="any"
+            required
+        /></label>
+        <label
+          >Height (pt)<input
+            id="resizeHeight"
+            type="number"
+            min="1"
+            step="any"
+            required
+        /></label>
+        <p>Resizing keeps the original proportions.</p>
+        <div>
+          <button type="button" onclick="this.closest('dialog').close()">
+            Cancel</button
+          ><button class="primary">Apply</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="compressDialog">
+      <h2>Compress PDF</h2>
+      <label
+        >Compression<select id="quality">
+          <option value="light">Light</option>
+          <option selected value="medium">Balanced</option>
+          <option value="high">Strong</option>
+        </select></label
+      >
+      <p>
+        Reduces supported photo sizes and preserves searchable text. Some files
+        are already optimized.
+      </p>
+      <label>Original PDF <strong id="beforeSize"></strong></label>
+      <label>Compressed PDF <strong id="afterSize"></strong></label>
+      <small id="saving" role="status"></small>
+      <div>
+        <button onclick="this.closest('dialog').close()">Cancel</button
+        ><button id="compressed" class="primary">Download</button>
+      </div>
+    </dialog>
     <dialog id="saveDialog">
       <form id="saveForm">
-        <h2>Save locally</h2>
+        <h2>Save project</h2>
         <label
           >Project name<input id="projectName" maxlength="120" required
         /></label>
@@ -321,7 +376,9 @@
           Reopen this editable project from Home in this browser. Clearing site
           data removes saved projects. Download a PDF for a separate copy.
         </p>
-        <small id="saveError" role="alert"></small>
+        <button id="portable" value="portable" type="submit">
+          Download editable .paperik</button
+        ><small id="saveError" role="alert"></small>
         <div>
           <button type="button" onclick="this.closest('dialog').close()">
             Cancel</button

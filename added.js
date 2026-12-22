@@ -1,8 +1,23 @@
 import { degrees, drawText, PDFHexString, rgb } from "pdf-lib";
 
-export const choices = ["Arimo", "Tinos", "Cousine", "Lora", "Nunito"];
+export const choices = [
+  "Arimo",
+  "Tinos",
+  "Cousine",
+  "Lora",
+  "Nunito",
+  "Lato",
+  "Montserrat",
+  "OpenSans",
+  "Roboto",
+  "PlayfairDisplay",
+  "Merriweather",
+  "Oswald",
+  "Raleway",
+];
 const loaded = new Map();
 export function loadFace(name) {
+  if (!choices.includes(name)) throw Error("Unknown font");
   if (!loaded.has(name))
     loaded.set(
       name,

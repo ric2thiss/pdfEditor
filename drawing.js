@@ -8,16 +8,24 @@ export function drawingBoard($, view, localDelta, commit, clearSelection) {
     points = [];
     board.remove();
     $("drawTools").hidden = true;
-    $("draw").setAttribute("aria-pressed", "false");
+    for (const id of ["draw", "shapes"])
+      $(id).setAttribute("aria-pressed", "false");
   }
   $("doneDraw").onclick = stop;
-  $("draw").onclick = () => {
-    if (board.isConnected) return stop();
-    clearSelection();
-    $("page").append(board);
-    $("drawTools").hidden = false;
-    $("draw").setAttribute("aria-pressed", "true");
-  };
+  for (const id of ["draw", "shapes"])
+    $(id).onclick = () => {
+      if ($(id).getAttribute("aria-pressed") === "true") return stop();
+      stop();
+      const shapes = id === "shapes";
+      for (const opt of $("tool").options)
+        opt.hidden = shapes === ["Pen", "Line"].includes(opt.value);
+      $("tool").value = shapes ? "Rectangle" : "Pen";
+      $("fillShape").parentElement.hidden = !shapes;
+      clearSelection();
+      $("page").append(board);
+      $("drawTools").hidden = false;
+      $(id).setAttribute("aria-pressed", "true");
+    };
   function point(e) {
     const r = board.getBoundingClientRect();
     const [x, y] = localDelta(
@@ -53,6 +61,21 @@ export function drawingBoard($, view, localDelta, commit, clearSelection) {
       case "Rectangle":
         ctx.rect(x, y, a - x, b - y);
         break;
+      case "Diamond":
+      case "Star":
+      case "Hexagon": {
+        const count = tool === "Star" ? 10 : tool === "Diamond" ? 4 : 6;
+        for (let i = 0; i < count; i++) {
+          const t = (i * Math.PI * 2) / count,
+            r = tool === "Star" && i % 2 ? 0.45 : 1;
+          ctx.lineTo(
+            (x + a) / 2 + (Math.sin(t) * (a - x) * r) / 2,
+            (y + b) / 2 - (Math.cos(t) * (b - y) * r) / 2,
+          );
+        }
+        ctx.closePath();
+        break;
+      }
       case "Triangle":
         ctx.moveTo((x + a) / 2, y);
         ctx.lineTo(a, b);

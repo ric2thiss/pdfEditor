@@ -7,7 +7,7 @@ import {
   PDFHexString,
   decodePDFRawStream,
 } from "pdf-lib";
-import { OPS, AnnotationMode } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { Util, OPS, AnnotationMode } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 // Read PDF operands with pdf-lib, leaving non-text operators byte-for-byte intact.
 function streams(page) {
@@ -18,7 +18,21 @@ function streams(page) {
       ? [page.node.get(PDFName.of("Contents"))]
       : [];
 }
-function scan(page) {
+export function imageHits(page, view, num) {
+  const images = [];
+  scan(page, images, view);
+  return images.map((h, i) => ({
+    ...h,
+    n: num,
+    id: num + "-image-" + i,
+    embedded: true,
+    original: true,
+  }));
+}
+function scan(page, images, view) {
+  let matrix = [1, 0, 0, 1, 0, 0];
+  const transforms = [],
+    args = [];
   const ctx = page.doc.context,
     runs = [];
   let resource;
@@ -37,6 +51,7 @@ function scan(page) {
         previous = operand;
         start = pos;
         operand = parser.parseObject();
+        if (images) args.push(operand);
       } else {
         let op = "";
         while (
@@ -76,6 +91,45 @@ function scan(page) {
             op,
             raw,
           });
+        }
+        if (images) {
+          if (op === "q") transforms.push(matrix);
+          if (op === "Q") matrix = transforms.pop() || matrix;
+          if (op === "cm" && args.length === 6)
+            matrix = Util.transform(
+              matrix,
+              args.map((v) => v.asNumber()),
+            );
+          if (op === "Do" && operand instanceof PDFName) {
+            const obj = page.node
+              .Resources()
+              ?.lookup(PDFName.of("XObject"))
+              ?.lookup(operand);
+            if (obj?.dict?.get(PDFName.of("Subtype")) === PDFName.of("Image")) {
+              const [a, b, c, d, e, f] = Util.transform(view.transform, matrix);
+              if (
+                (Math.abs(b) + Math.abs(c) < 0.01 ||
+                  Math.abs(a) + Math.abs(d) < 0.01) &&
+                Math.abs(a * d - b * c) > 1
+              ) {
+                images.push({
+                  x: e + Math.min(0, a) + Math.min(0, c),
+                  y: f + Math.min(0, b) + Math.min(0, d),
+                  w: Math.abs(a) + Math.abs(c),
+                  h: Math.abs(b) + Math.abs(d),
+                  run: {
+                    index,
+                    start,
+                    end: cursor.offset(),
+                    name: operand.toString(),
+                    ax: a + b < 0 ? 1 : 0,
+                    ay: c + d < 0 ? 1 : 0,
+                  },
+                });
+              }
+            }
+          }
+          args.length = 0;
         }
         operand = null;
       }
@@ -264,9 +318,23 @@ export function rewrite(page, hits, edits) {
     changes = new Map();
   for (const o of edits) {
     const h = hits.find((h) => h.id === o.id),
-      run = h.native.run;
+      run = h.embedded ? h.run : h.native.run;
     if (!changes.has(run.index)) changes.set(run.index, []);
-    changes.get(run.index).push({ ...run, value: replacement(h, o) });
+    const k = o.w / h.w;
+    const value = h.embedded
+      ? "q " +
+        decimal(k) +
+        " 0 0 " +
+        decimal(k) +
+        " " +
+        decimal(run.ax * (1 - k)) +
+        " " +
+        decimal(run.ay * (1 - k)) +
+        " cm " +
+        run.name +
+        " Do Q"
+      : replacement(h, o);
+    changes.get(run.index).push({ ...run, value });
   }
   for (const [index, list] of changes) {
     const ref = refs[index],

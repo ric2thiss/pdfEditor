@@ -799,3 +799,28 @@ nav button[aria-pressed="true"],
     gap: 0;
   }
 }
+.embedded {
+  cursor: nwse-resize;
+  z-index: 0;
+}
+.embedded:hover {
+  outline: 2px dashed var(--deep);
+}
+.hit,
+.item {
+  z-index: 1;
+}
+.selecting .embedded {
+  pointer-events: none;
+}
+#portable {
+  width: 100%;
+  background: var(--accent);
+  color: var(--contrast);
+}
+#saving {
+  display: block;
+}
+#resizeDialog input {
+  width: 130px;
+}

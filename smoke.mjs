@@ -245,7 +245,7 @@ try {
   await p.keyboard.press("Control+=");
   assert.equal(await p.textContent("#zoom"), "125%");
   await p.keyboard.press("Control+0");
-  await p.click("#draw");
+  await p.click("#shapes");
   for (const [index, tool] of ["Rectangle", "Custom shape"].entries()) {
     await p.selectOption("#tool", tool);
     const board = await p.locator("#board").boundingBox();
@@ -578,6 +578,74 @@ try {
     assert.equal(part.getPage(0).getWidth(), w);
   }
   await atPage("2 / 3");
+
+  await p.reload();
+  const photoDoc = await PDFDocument.create();
+  const photoPage = photoDoc.addPage([600, 800]);
+  const jpg = await photoDoc.embedJpg(
+    await p.screenshot({ type: "jpeg", quality: 100 }),
+  );
+  photoPage.drawImage(jpg, { x: 40, y: 220, width: 400, height: 300 });
+  photoPage.drawText("Photo test", { x: 40, y: 740, size: 20 });
+  await p.setInputFiles("#pdf", {
+    name: "photo.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await photoDoc.save()),
+  });
+  await p.click(".embedded");
+  await p.fill("#resizeWidth", "200");
+  await p.click("#resizeForm .primary");
+  await p.click("#add");
+  assert.equal(await p.inputValue("#typeface"), "pdf");
+  await p.selectOption("#typeface", "Montserrat");
+  await p.fill("#value", "Portable");
+  await p.click("#form .primary");
+  await p.waitForSelector(".item");
+  await p.click("#save");
+  const portable = p.waitForEvent("download");
+  await p.click("#portable");
+  const project = await portable;
+  assert.equal(project.suggestedFilename(), "photo.paperik");
+  await p.reload();
+  await p.setInputFiles("#pdf", {
+    name: "photo.paperik",
+    mimeType: "application/octet-stream",
+    buffer: await readFile(await project.path()),
+  });
+  await p.click(".embedded");
+  assert.equal(await p.inputValue("#resizeWidth"), "200");
+  await p.keyboard.press("Escape");
+  await p.click(".item");
+  await p.click("#edit");
+  assert.equal(await p.inputValue("#typeface"), "Montserrat");
+  await p.fill("#value", "Continued");
+  await p.click("#form .primary");
+  await p.click("#compress");
+  for (const level of ["light", "medium", "high"]) {
+    await p.selectOption("#quality", level);
+    await p.waitForSelector("#compressed:enabled");
+  }
+  const lengthOf = async (id) =>
+    Number((await p.textContent(id)).replace(/[^0-9]/g, ""));
+  assert((await lengthOf("#afterSize")) < (await lengthOf("#beforeSize")));
+  const compact = p.waitForEvent("download");
+  await p.click("#compressed");
+  const compactBytes = await readFile(await (await compact).path());
+  assert.equal(compactBytes.length, await lengthOf("#afterSize"));
+  const check = await getDocument({
+    data: new Uint8Array(compactBytes),
+    useSystemFonts: true,
+  }).promise;
+  const pg = await check.getPage(1);
+  assert((await pg.getTextContent()).items.some((i) => i.str === "Continued"));
+  const operations = await pg.getOperatorList();
+  assert(operations.fnArray.includes(OPS.paintImageXObject));
+  assert(
+    operations.fnArray.some(
+      (op, i) => op === OPS.transform && operations.argsArray[i][0] === 0.5,
+    ),
+  );
+  await check.destroy();
   console.log("passed");
 } finally {
   await browser.close();

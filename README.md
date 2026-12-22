@@ -1,4 +1,4 @@
-# Paperink
+# Paperik
 
 A browser-based PDF editor built with Vite, PDF.js and pdf-lib. Files are processed locally. Appearance preferences and explicitly saved projects persist in the current browser.
 
@@ -24,6 +24,12 @@ Open a PDF and use Add page (N) to insert a blank page after the current one. Us
 
 Choose Split PDF (4). Enter page numbers or ranges like 1, 3-5. Download one PDF in document order, or choose one PDF per page in a ZIP. Custom view preselects its visible pages. Splitting does not modify the open project.
 
+## Editable copies and compression
+
+Use Save, then Download editable .paperik. Reopen the file through the file picker or drop it on Home. A project contains the original PDF, uploaded images and edit data, including material removed from the visible document. Share an exported PDF instead when recipients do not need the source project. Undo history is session-only.
+
+Compress compares the current PDF export with a light, balanced or strong compression pass. Supported RGB images may be downsampled and JPEG encoded. Text stays searchable. When a result is larger the original bytes are kept.
+
 ## Merging PDFs
 
 With a PDF open, choose Merge PDF (J) to append another unlocked PDF. Organize opens automatically. Drag pages into position and choose Done. Save keeps the editable project in this browser. Download exports the combined PDF.
@@ -32,11 +38,13 @@ With a PDF open, choose Merge PDF (J) to append another unlocked PDF. Organize o
 
 - Choose a PDF or open the sample. Hold horizontal text for about half a second and release to edit, or continue dragging to move it.
 - Add text, a drawn signature or an image. Drag to position. Tap an item to change its size, edit text, change the font or color, or delete it. Size controls image width for images and signatures.
-- New text is saved as searchable PDF text. Paperink reuses a compatible page font or selects an embedded font. Choose Arimo, Tinos, Cousine, Lora or Nunito for portable formatting. The full fonts and their licenses are in public/fonts, sourced from the corresponding @expo-google-fonts packages.
+- New text is saved as searchable PDF text. Paperik reuses a compatible page font or selects an embedded font. Choose Arimo, Tinos, Cousine, Lora, Nunito, Lato, Montserrat, Open Sans, Roboto, Playfair Display, Merriweather, Oswald or Raleway for portable formatting. The full fonts and their licenses are in public/fonts, sourced from the corresponding @expo-google-fonts packages.
 - Use Select to highlight and copy text on the current page, then Done to return to editing. After reopening a downloaded PDF, hold a line to edit its wording.
 - Download saves a new copy. The envelope opens the device share sheet when file sharing is available. Otherwise it downloads the file and offers to open an email draft for manual attachment.
 
 ## Limits
+
+- Select an uploaded image and choose Resize, or click an embedded photo to resize it proportionally. Embedded image resizing supports direct axis-aligned image XObjects. Inline images, nested forms and skewed placements may not be selectable.
 
 - Adding, duplicating, deleting or reordering pages rebuilds the exported page collection. Document-level features such as bookmarks and interactive forms may not carry over.
 
