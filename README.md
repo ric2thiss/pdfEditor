@@ -1,6 +1,6 @@
 # Paperink
 
-A browser-based PDF editor built with Vite, PDF.js and pdf-lib. Files are processed locally. Only appearance preferences persist across reloads.
+A browser-based PDF editor built with Vite, PDF.js and pdf-lib. Files are processed locally. Appearance preferences and explicitly saved projects persist in the current browser.
 
 ## Run
 
@@ -9,6 +9,16 @@ Use Node 22.16 or later. Run `npm ci` and `npm run dev`. Run `npm test` with Chr
 ## Vercel
 
 Import this repository and select the Vite preset. Use `npm run build` and output directory `dist`. No environment variables or backend are required. Use HTTPS for file sharing and editing on phones.
+
+## Projects and shortcuts
+
+Create new starts a blank A4 document. Use Save to keep an editable project in this browser's IndexedDB, including the source PDF and uploaded images. Home lists saved projects. Save again to update the current project. Clearing site data or closing a private browsing session can remove projects. Download a separate PDF for a portable copy.
+
+- Use Ctrl on Windows or Linux and Command on Mac. Press + or - with that modifier to zoom, 0 to fit, S to save, C to copy, V to paste, D to duplicate, Z to undo and Shift+Z to redo. Modified scrolling also zooms.
+- Shift-click added elements or use Multi-select. Use Ctrl/Cmd+G to group, drag any member to move the group, and press Ctrl/Cmd+Shift+G to ungroup. Delete removes the selection. Escape deselects.
+- Draw with the pen or drag to create a shape. Custom shape closes a freehand outline. Choose Done to move or group drawings.
+- All pages shows a grid of current page previews. Select a page to edit it. The paper size button changes one page or the whole document.
+- Drag to crop uploaded images and press Enter to apply. Reopen Edit to reset the crop or adjust background removal, which works best with solid backgrounds.
 
 ## Editing
 
@@ -22,5 +32,5 @@ Import this repository and select the Vite preset. Use `npm run build` and outpu
 
 - Supported existing text is rewritten directly in the PDF page content. Replacements stay searchable and use the original font resource, size, color and baseline. Longer lines can overlap nearby content because the page does not reflow. This editor is not a secure redaction tool.
 - Editing requires a horizontal text run that can be matched to its PDF drawing instructions. Complex encodings, inline images, nested forms, and separately positioned fragments can prevent matching. Missing font characters are flagged instead of substituting a different typeface. Scanned pages, outlines and rotated text can still receive overlays but have no supported editable text layer. There is no OCR.
-- Multiline additions reopen as separate PDF lines. The font picker applies before download. Reopened text uses its saved font, size and color. Only signatures and images export as images. Previously rasterized text cannot be recovered.
+- Multiline additions reopen as separate PDF lines. The font picker applies before download. Reopened text uses its saved font, size and color. Drawings, signatures and images export as raster images. Previously rasterized text cannot be recovered.
 - Signatures are drawings. Editing may invalidate an existing digital signature. Use unlocked PDFs. Large documents and images are subject to browser memory limits.

@@ -34,6 +34,7 @@ try {
   await p.click("#form .primary");
   const added = p.locator(".selected");
   await added.waitFor();
+  await p.locator("#writing").waitFor({ state: "hidden" });
   assert.equal(await p.inputValue("#family"), "pdf");
   const before = await added.boundingBox();
   await added.hover();
@@ -45,8 +46,13 @@ try {
   await p.click("#redo");
 
   await p.click("#add");
+  await p.selectOption("#typeface", "Tinos");
+  await p.fill("#points", "18");
+  await p.selectOption("#spacing", "1.5");
   await p.fill("#value", "New title\nLine two");
   await p.click("#form .primary");
+  await p.locator("#writing").waitFor({ state: "hidden" });
+  assert.equal(await p.inputValue("#family"), "Tinos");
   await p.selectOption("#family", "Lora");
   await p.waitForFunction(() =>
     [...document.fonts].some(
@@ -72,11 +78,67 @@ try {
     mimeType: "image/png",
     buffer: await p.screenshot(),
   });
+  await p.waitForSelector("#photoDialog[open]");
+  const preview = await p.locator("#preview").boundingBox();
+  await p.mouse.move(preview.x + 20, preview.y + 20);
+  await p.mouse.down();
+  await p.mouse.move(preview.x + 150, preview.y + 120);
+  await p.mouse.up();
+  await p.check("#clearBg");
+  await p.fill("#iw", "120");
+  await p.keyboard.press("Enter");
   await p.waitForFunction(
     () => document.querySelectorAll(".item").length === 5,
   );
+  await p.click("#edit");
+  assert(await p.isChecked("#clearBg"));
+  assert.equal(+(await p.inputValue("#iw")), 120);
+  assert(await p.locator("#preview").evaluate((c) => c.width < 1000));
+  await p.click("#uncrop");
+  assert.equal(await p.locator("#preview").evaluate((c) => c.width), 1000);
+  await p.keyboard.press("Escape");
+  await p.click("#sheet");
+  await p.selectOption("#preset", "Long bond");
+  await p.click("#paperForm .primary");
+  const resized = p.waitForEvent("download");
+  await p.click("#download");
+  const output = await PDFDocument.load(
+    await readFile(await (await resized).path()),
+  );
+  assert.deepEqual(output.getPage(0).getSize(), { width: 612, height: 936 });
+  await p.click("#undo");
   await p.click("#undo");
   await p.screenshot({ type: "png", path: "edit.local" });
+  await p.keyboard.press("Control+s");
+  await p.fill("#projectName", "Agreement draft");
+  await p.click("#saveForm .primary");
+  await p.waitForSelector("#saveDialog", { state: "hidden" });
+  await p.click("#returnHome");
+  await p.click("#drafts button:first-child");
+  await p.waitForSelector(".item");
+  assert.equal(await p.locator(".item").count(), 4);
+  assert(
+    await p.evaluate(() =>
+      [...document.fonts].some(
+        (f) => f.family === "Lora" && f.status === "loaded",
+      ),
+    ),
+  );
+  await p.click("#selectText");
+  await p
+    .locator(".hit .selectable")
+    .first()
+    .evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+  await p.keyboard.press("Control+c");
+  await p.click("#paste");
+  assert((await p.inputValue("#value")).length > 0);
+  await p.keyboard.press("Escape");
   const download = p.waitForEvent("download");
   await p.click("#download");
   const data = await readFile(await (await download).path());
@@ -168,6 +230,72 @@ try {
     await p.waitForTimeout(500);
     await p.screenshot({ type: "png", path: "embedded-preview.local" });
   }
+
+  await p.reload();
+  await p.setViewportSize({ width: 1100, height: 850 });
+  const testDoc = await PDFDocument.create();
+  testDoc.addPage([600, 800]);
+  testDoc.addPage([600, 800]);
+  await p.setInputFiles("#pdf", {
+    name: "pages.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await testDoc.save()),
+  });
+  await p.waitForSelector("#page");
+  await p.keyboard.press("Control+=");
+  assert.equal(await p.textContent("#zoom"), "125%");
+  await p.keyboard.press("Control+0");
+  await p.click("#draw");
+  for (const [index, tool] of ["Rectangle", "Custom shape"].entries()) {
+    await p.selectOption("#tool", tool);
+    const board = await p.locator("#board").boundingBox();
+    const x = board.x + 80 + index * 180,
+      y = board.y + 120;
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.mouse.move(x + 80, y + 30);
+    await p.mouse.move(x + 50, y + 90);
+    await p.mouse.up();
+  }
+  await p.click("#doneDraw");
+  const shapes = p.locator(".item");
+  assert.equal(await shapes.count(), 2);
+  await shapes.first().click();
+  await shapes.last().click({ modifiers: ["Shift"] });
+  await p.keyboard.press("Control+g");
+  assert.equal(await p.textContent("#group"), "Ungroup");
+  const box = await shapes.last().boundingBox();
+  await shapes.first().hover();
+  await p.mouse.down();
+  await p.mouse.move(box.x, box.y + 60, { steps: 5 });
+  await p.mouse.up();
+  assert((await shapes.last().boundingBox()).x > box.x);
+  await p.keyboard.press("Control+c");
+  await p.click("#pagesBtn");
+  await p.locator("#grid canvas").nth(1).waitFor();
+  await p.locator("#grid button").last().click();
+  await p.waitForFunction(
+    () => document.querySelector("#number").textContent === "2 / 2",
+  );
+  await p.keyboard.press("Control+v");
+  assert.equal(await shapes.count(), 2);
+  await p.click("#group");
+  assert.equal(await p.textContent("#group"), "Group");
+  await p.keyboard.press("Delete");
+  assert.equal(await shapes.count(), 0);
+  await p.keyboard.press("Control+z");
+  assert.equal(await shapes.count(), 2);
+  await p.keyboard.press("Control+s");
+  await p.click("#saveForm .primary");
+  await p.waitForSelector("#saveDialog", { state: "hidden" });
+  await p.click("#returnHome");
+  await p.locator("#drafts button").filter({ hasText: "pages" }).click();
+  await p.waitForSelector(".item");
+  assert.equal(await shapes.count(), 2);
+  await p.click("#returnHome");
+  await p.click("#newDoc");
+  await p.waitForSelector("#sheet");
+  assert((await p.textContent("#sheet")).includes("A4"));
   console.log("passed");
 } finally {
   await browser.close();

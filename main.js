@@ -1,3 +1,13 @@
+import { editImage } from "./image.js";
+import {
+  PDFName,
+  PDFNumber,
+  rectangle,
+  clip,
+  endPath,
+  pushGraphicsState,
+  popGraphicsState,
+} from "pdf-lib";
 import { choices, loadFace, canReuse, textWriter } from "./added.js";
 import { indexText, replacement, rewrite } from "./native.js";
 let source,
@@ -60,7 +70,7 @@ function theme() {
     "dark",
     mode === "dark" || (mode === "auto" && system.matches),
   );
-  root.style.setProperty("--accent", accent || "var(--fg)");
+  root.style.setProperty("--accent", accent || "#85cec9");
   const [r, g, b] =
     accent
       .slice(1)
@@ -69,14 +79,13 @@ function theme() {
   root.style.setProperty(
     "--contrast",
     !accent
-      ? "var(--panel)"
+      ? "#08393e"
       : r * 0.299 + g * 0.587 + b * 0.114 > 145
         ? "black"
         : "white",
   );
   $("mode").value = mode;
-  $("accent").value =
-    accent || (root.classList.contains("dark") ? "#ffffff" : "#171717");
+  $("accent").value = accent || "#85cec9";
   localStorage.mode = mode;
   localStorage.accent = accent;
 }
@@ -97,6 +106,7 @@ click("reset", () => {
   theme();
 });
 
+let savedItems, projectId;
 let bytes,
   doc,
   n = 1,
@@ -141,7 +151,7 @@ function history(from, to) {
   to.push(items);
   items = from.pop();
   selected = null;
-  paint();
+  layout();
 }
 click("undo", () => history(past, future));
 click("redo", () => history(future, past));
@@ -149,14 +159,15 @@ click("home", () => {
   if (
     !doc ||
     busy ||
-    (items.length && !confirm("Close this PDF? Unsaved edits will be lost."))
+    (items !== savedItems &&
+      !confirm("Close this PDF? Unsaved edits will be lost."))
   )
     return;
   window.onbeforeunload = null;
   location.reload();
 });
 window.onbeforeunload = (e) => {
-  if (items.length) {
+  if (items !== savedItems && doc) {
     e.preventDefault();
     e.returnValue = true;
   }
@@ -204,7 +215,7 @@ click("sample", async () => {
     p.drawLine({ start: { x: 60, y }, end: { x: 535, y }, thickness: 0.6 });
   openFile(new File([await pdf.save()], "Sample agreement.pdf"));
 });
-async function openFile(file) {
+async function openFile(file, draft) {
   if (!file || busy) return;
   busy = true;
   try {
@@ -219,10 +230,38 @@ async function openFile(file) {
     $("filename").textContent = file.name;
     $("start").hidden = document.querySelector("footer").hidden = true;
     $("exports").hidden = $("editor").hidden = false;
-    await render(1);
+
+    if (draft) {
+      await Promise.all(
+        choices
+          .filter((name) => draft.items.some((o) => o.choice === name))
+          .map(loadFace),
+      );
+      for (const num of new Set(draft.items.map((o) => o.n).filter(Boolean)))
+        await render(
+          num,
+          true,
+          draft.items.some((o) => o.n === num && o.nativeId),
+        );
+      items = draft.items.map(({ nativeId, ...o }) => {
+        if (!nativeId) return o;
+        const hit = pages.get(o.n).hits.find((h) => h.id === nativeId);
+        if (!hit?.native) throw Error("Unavailable font");
+        return {
+          ...o,
+          native: hit.native,
+          ...(!o.choice || o.choice === "pdf" ? { font: hit.font } : {}),
+        };
+      });
+      projectId = draft.id;
+    }
+    await render(draft?.n || 1);
+    savedItems = items;
     toast("Press and hold existing text to edit or move it.");
   } catch (error) {
     console.error(error);
+    items = [];
+    projectId = null;
     doc = null;
     pages.clear();
     $("start").hidden = document.querySelector("footer").hidden = false;
@@ -233,7 +272,7 @@ async function openFile(file) {
     busy = false;
   }
 }
-async function render(num) {
+async function render(num, indexOnly = false, needsFonts = false) {
   const page = await doc.getPage(num),
     view = page.getViewport({ scale: 1 });
   const resolution = Math.min(
@@ -242,7 +281,7 @@ async function render(num) {
   );
   const viewport = page.getViewport({ scale: resolution });
   const canvas = surface(viewport.width, viewport.height);
-  await page.render({ canvas, viewport }).promise;
+  if (!indexOnly || needsFonts) await page.render({ canvas, viewport }).promise;
   if (!pages.has(num)) {
     const content = await page.getTextContent(),
       hits = [];
@@ -318,6 +357,7 @@ async function render(num) {
     const common = ranked.find((h) => h.native?.run.resource) || ranked[0];
     pages.set(num, { view, hits, common });
   }
+  if (indexOnly) return;
   n = num;
   selected = null;
   ratio = 1;
@@ -333,6 +373,8 @@ async function render(num) {
 }
 async function navigate(num) {
   if (busy) return;
+  stopDrawing();
+  setMulti(false);
   busy = true;
   try {
     await render(num);
@@ -347,7 +389,17 @@ click("next", () => navigate(n + 1));
 function layout() {
   if (!current()) return;
   const { view } = current();
-  scale = Math.min(1.35, (workspace.clientWidth - 32) / view.width) * ratio;
+  const { w, h } = dimensions();
+  const zoom = Math.min(1.35, (workspace.clientWidth - 32) / w) * ratio;
+  scale = zoom * Math.min(w / view.width, h / view.height);
+  $("sheet").textContent =
+    presetName(w, h) + " · " + inches(w) + " × " + inches(h) + " in ▾";
+  Object.assign($("frame").style, {
+    width: w * zoom + "px",
+    height: h * zoom + "px",
+  });
+  $("page").style.left = (w * zoom - view.width * scale) / 2 + "px";
+  $("page").style.top = (h * zoom - view.height * scale) / 2 + "px";
   Object.assign($("page").style, {
     width: view.width * scale + "px",
     height: view.height * scale + "px",
@@ -376,7 +428,7 @@ function textCanvas(obj) {
   const width =
     Math.max(...lines.map((line) => measure.measureText(line).width), 1) +
     obj.size * 0.14;
-  const height = obj.size * 1.25 * lines.length;
+  const height = obj.size * (obj.spacing ?? 1.25) * lines.length;
   const res = Math.min(4, 8000 / Math.max(width, height));
   const canvas = surface(width * res, height * res),
     ctx = canvas.getContext("2d");
@@ -384,7 +436,7 @@ function textCanvas(obj) {
   ctx.font = font;
   ctx.fillStyle = obj.ink;
   lines.forEach((line, i) =>
-    ctx.fillText(line, 0, obj.baseline + i * obj.size * 1.25),
+    ctx.fillText(line, 0, obj.baseline + i * obj.size * (obj.spacing ?? 1.25)),
   );
   return { canvas, w: width, h: height };
 }
@@ -429,6 +481,8 @@ function position(el, o) {
 
 let selecting = false;
 click("selectText", () => {
+  stopDrawing();
+  setMulti(false);
   selecting = !selecting;
   selected = null;
   $("page").classList.toggle("selecting", selecting);
@@ -447,7 +501,7 @@ function textLayer(el, o) {
   const width = selectionMeasure.measureText(o.text).width;
   Object.assign(span.style, {
     font,
-    lineHeight: o.text.includes("\n") ? "1.25" : "1",
+    lineHeight: o.text.includes("\n") ? String(o.spacing ?? 1.25) : "1",
     transform:
       width && !o.text.includes("\n")
         ? "scaleX(" + (o.w * scale) / width + ")"
@@ -485,7 +539,8 @@ function paint() {
       );
     if (o.text) textLayer(el, o);
     if (!selecting) bind(el, o, false);
-    if (o.id === selected?.id) el.classList.add("selected");
+    el.dataset.id = o.id;
+    if (members().includes(o)) el.classList.add("selected");
   }
   controls();
   refresh(local.filter((o) => o.original));
@@ -493,10 +548,20 @@ function paint() {
 function controls() {
   $("properties").hidden = !selected;
   if (!selected) return;
-  for (const id of ["family", "ink", "edit"]) $(id).hidden = !selected.text;
+  const many = members().length > 1;
+  $("group").hidden = !many;
+  $("group").textContent = grouped() ? "Ungroup" : "Group";
+  $("edit").hidden = many;
+  if (many) {
+    for (const id of ["family", "ink", "size"]) $(id).hidden = true;
+    return;
+  }
+  for (const id of ["family", "ink"]) $(id).hidden = !selected.text;
   for (const id of ["family", "ink", "size"])
     $(id).hidden = !!selected.original || (!selected.text && id !== "size");
-  $("size").max = selected.text ? 120 : Math.ceil(current().view.width);
+  $("size").min = selected.text ? 1 : 0.01;
+  $("size").step = "any";
+  $("size").max = selected.text ? 500 : Math.ceil(current().view.width);
   $("size").value = Math.round(selected.text ? selected.size : selected.w);
   if (selected.text) {
     $("family").replaceChildren(
@@ -557,6 +622,12 @@ function bind(el, o, existing) {
   el.onpointerdown = (e) => {
     if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
+    if (!existing && !o.original && (e.shiftKey || multi)) {
+      toggleMember(o);
+      return;
+    }
+    const moving = existing ? [] : members().includes(o) ? members() : peers(o);
+    let movedItems;
     el.setPointerCapture(e.pointerId);
     const x = e.clientX,
       y = e.clientY;
@@ -581,6 +652,12 @@ function bind(el, o, existing) {
         return;
       }
       moved = true;
+      if (moving.length > 1) {
+        movedItems = offset(moving, dx / scale, dy / scale);
+        for (const item of movedItems)
+          position(layer.querySelector('[data-id="' + item.id + '"]'), item);
+        return;
+      }
       target = fit({ ...o, x: o.x + dx / scale, y: o.y + dy / scale });
       if ((existing || o.original) && !el.querySelector("canvas"))
         el.append(textCanvas(o).canvas);
@@ -602,14 +679,17 @@ function bind(el, o, existing) {
         return;
       }
       const base = existing ? { ...o, original: true } : o;
+      if (movedItems) {
+        replaceMembers(movedItems);
+        return;
+      }
       if (moved) {
         change(fit({ ...base, x: target.x, y: target.y }));
       } else if (existing) {
         el.classList.remove("selected");
         write(base);
       } else {
-        selected = o;
-        paint();
+        selectMembers(peers(o));
       }
     };
   };
@@ -630,6 +710,22 @@ function center() {
 }
 function write(o) {
   pending = o;
+  $("format").hidden = !!o.original;
+  $("typeface").replaceChildren(
+    ...(o.native?.run.resource
+      ? [new Option("PDF · " + o.native.label, "pdf")]
+      : []),
+    ...choices.map((f) => new Option(f, f)),
+  );
+  $("typeface").value =
+    o.choice ||
+    (o.native?.run.resource
+      ? "pdf"
+      : choices[Math.max(0, families.indexOf(o.base))]);
+  $("points").value = o.size;
+  $("points").disabled = !!o.original;
+  $("spacing").value = o.spacing ?? 1.25;
+  $("color").value = o.ink;
   $("warning").hidden = !o.original;
   if (o.original)
     $("warning").textContent =
@@ -665,6 +761,31 @@ $("form").onsubmit = async (e) => {
   e.preventDefault();
   if (!$("value").value.trim()) return;
   let o = { ...pending, text: $("value").value };
+  if (!o.original) {
+    const choice = $("typeface").value,
+      size = +$("points").value,
+      h = current().common;
+    o = {
+      ...o,
+      choice,
+      size,
+      baseline: (o.baseline * size) / o.size,
+      ink: $("color").value,
+      spacing: +$("spacing").value,
+    };
+    if (choice === "pdf")
+      o = { ...o, font: h.font, italic: h.italic, weight: h.weight };
+    else {
+      try {
+        await loadFace(choice);
+      } catch {
+        $("warning").hidden = false;
+        $("warning").textContent = "Unable to load font.";
+        return;
+      }
+      o = { ...o, font: choice, weight: "", italic: "" };
+    }
+  }
   if (o.original) {
     try {
       replacement(
@@ -702,15 +823,16 @@ $("form").onsubmit = async (e) => {
   change(fit(o));
   $("writing").close();
 };
-click("edit", () => write(selected));
+click("edit", () => (selected.text ? write(selected) : openImage(selected)));
 click("erase", () => {
   selected = pending;
   writing.close();
   remove.click();
 });
 click("remove", () => {
+  const removeSet = members();
   checkpoint();
-  items = items.filter((o) => o.id !== selected.id);
+  items = items.filter((o) => !removeSet.some((v) => v.id === o.id));
   if (selected.original) items.push({ ...selected, deleted: true });
   selected = null;
   paint();
@@ -742,7 +864,7 @@ $("family").onchange = async (e) => {
 };
 $("ink").onchange = (e) => change({ ...selected, ink: e.target.value });
 $("size").onchange = (e) => {
-  const v = Math.max(4, Math.min(+e.target.max, +e.target.value));
+  const v = Math.max(+e.target.min, Math.min(+e.target.max, +e.target.value));
   const o = selected;
   change(
     fit(
@@ -752,7 +874,7 @@ $("size").onchange = (e) => {
     ),
   );
 };
-async function insert(src, width) {
+async function insert(src, width, onReady = change) {
   const im = new Image();
   im.src = src;
   await im.decode();
@@ -761,7 +883,7 @@ async function insert(src, width) {
   c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
   const { x, y } = center(),
     h = (width * c.height) / c.width;
-  change(
+  return onReady(
     fit({
       src: c.toDataURL(),
       id: crypto.randomUUID(),
@@ -779,7 +901,7 @@ $("photo").onchange = async (e) => {
   if (!file) return;
   const url = URL.createObjectURL(file);
   try {
-    await insert(url, 190);
+    await insert(url, 190, openImage);
   } catch {
     toast("Try a PNG or JPEG image.");
   } finally {
@@ -829,38 +951,45 @@ click("use", () => {
     insert(pad.toDataURL(), 165);
   }
 });
+async function buildPDF() {
+  const output = await PDFDocument.load(bytes.slice());
+  const writeText = textWriter(output);
+  for (const [num, { view, hits }] of pages) {
+    const page = output.getPage(num - 1),
+      local = items.filter((i) => i.n === num);
+    function location(o) {
+      const [x, y] = view.convertToPdfPoint(o.x, o.y + o.h);
+      return {
+        x,
+        y,
+        width: o.w / view.scale,
+        height: o.h / view.scale,
+        rotate: degrees(view.rotation),
+      };
+    }
+
+    rewrite(
+      page,
+      hits,
+      local.filter((i) => i.original),
+    );
+    for (const o of local.filter((i) => !i.original && !i.deleted)) {
+      if (o.text) await writeText(page, view, o);
+      else page.drawImage(await output.embedPng(o.src), location(o));
+    }
+  }
+  output.getPages().forEach((page, i) => {
+    const target = paperFor(i + 1);
+    if (target) resizePage(page, target);
+  });
+  return output.save();
+}
 async function exportFile(share) {
   if (busy) return;
   busy = true;
   try {
-    const output = await PDFDocument.load(bytes.slice());
-    const writeText = textWriter(output);
-    for (const [num, { view, hits }] of pages) {
-      const page = output.getPage(num - 1),
-        local = items.filter((i) => i.n === num);
-      function location(o) {
-        const [x, y] = view.convertToPdfPoint(o.x, o.y + o.h);
-        return {
-          x,
-          y,
-          width: o.w / view.scale,
-          height: o.h / view.scale,
-          rotate: degrees(view.rotation),
-        };
-      }
-
-      rewrite(
-        page,
-        hits,
-        local.filter((i) => i.original),
-      );
-      for (const o of local.filter((i) => !i.original && !i.deleted)) {
-        if (o.text) await writeText(page, view, o);
-        else page.drawImage(await output.embedPng(o.src), location(o));
-      }
-    }
     const file = new File(
-      [await output.save()],
+      [await buildPDF()],
       $("filename").textContent.replace(/\.pdf$/i, "") + "-edited.pdf",
       { type: "application/pdf" },
     );
@@ -892,3 +1021,454 @@ async function exportFile(share) {
 }
 click("download", () => exportFile(false));
 click("mail", () => exportFile(true));
+const presets = {
+  "Short bond / Letter": [612, 792],
+  "Long bond": [612, 936],
+  Legal: [612, 1008],
+  A4: [(210 * 72) / 25.4, (297 * 72) / 25.4],
+  A3: [(297 * 72) / 25.4, (420 * 72) / 25.4],
+  A5: [(148 * 72) / 25.4, (210 * 72) / 25.4],
+};
+const paperFor = (num) =>
+  items.find((i) => i.sheet === num) || items.find((i) => i.sheet === "all");
+const presetName = (w, h) =>
+  Object.keys(presets).find(
+    (key) =>
+      Math.abs(presets[key][0] - w) < 1 && Math.abs(presets[key][1] - h) < 1,
+  ) || "Custom";
+const inches = (v) => +(v / 72).toFixed(4);
+$("preset").replaceChildren(
+  ...[...Object.keys(presets), "Custom"].map((k) => new Option(k, k)),
+);
+function dimensions() {
+  const { width, height } = current().view;
+  return paperFor(n) || { w: width, h: height };
+}
+click("sheet", () => {
+  const { w, h } = dimensions();
+  $("dimensions").textContent = "Current page · " + $("sheet").textContent;
+  $("preset").value = presetName(w, h);
+  $("pw").value = inches(w);
+  $("ph").value = inches(h);
+  $("paperDialog").showModal();
+});
+$("preset").onchange = () => {
+  const pair = presets[$("preset").value];
+  if (pair) {
+    $("pw").value = inches(pair[0]);
+    $("ph").value = inches(pair[1]);
+  }
+};
+$("pw").oninput = $("ph").oninput = () => {
+  $("preset").value = "Custom";
+};
+$("paperForm").onsubmit = (e) => {
+  e.preventDefault();
+  const sheet = $("scope").value === "all" ? "all" : n;
+  const [w, h] = presets[$("preset").value] || [
+    +$("pw").value * 72,
+    +$("ph").value * 72,
+  ];
+  checkpoint();
+  items = items.filter(
+    (i) => !i.sheet || (sheet !== "all" && i.sheet !== sheet),
+  );
+  items.push({ sheet, w, h });
+  $("paperDialog").close();
+  layout();
+};
+
+function resizePage(page, target) {
+  let { w, h } = target;
+  if (page.getRotation().angle % 180) [w, h] = [h, w];
+  const unit =
+    page.node.lookupMaybe(PDFName.of("UserUnit"), PDFNumber)?.asNumber() || 1;
+  w /= unit;
+  h /= unit;
+  const { x, y, width, height } = page.getCropBox();
+  const k = Math.min(w / width, h / height);
+  // Keep annotations in the same coordinate system as the scaled content.
+  page.scaleContent(k, k);
+  page.scaleAnnotations(k, k);
+  // Keep content outside the original crop from appearing in the new margins.
+  const context = page.doc.context;
+  const stream = (ops) => context.register(context.contentStream(ops));
+  page.node.wrapContentStreams(
+    stream([
+      pushGraphicsState(),
+      rectangle(x * k, y * k, width * k, height * k),
+      clip(),
+      endPath(),
+    ]),
+    stream([popGraphicsState()]),
+  );
+  const left = x * k - (w - width * k) / 2,
+    bottom = y * k - (h - height * k) / 2;
+  page.setMediaBox(left, bottom, w, h);
+  page.setCropBox(left, bottom, w, h);
+}
+
+function openImage(o) {
+  const { width, height } = current().view;
+  return editImage({ ...o, maxWidth: width, maxHeight: height }, (result) =>
+    change(fit(result)),
+  );
+}
+
+let multi = false,
+  clipboard = [];
+const members = () => selected?.members || (selected ? [selected] : []);
+const peers = (o) => (o.group ? items.filter((i) => i.group === o.group) : [o]);
+const grouped = () =>
+  !!selected?.group && members().every((i) => i.group === selected.group);
+function selectMembers(list) {
+  selected = list.length > 1 ? { ...list[0], members: list } : list[0];
+  paint();
+}
+function toggleMember(o) {
+  const batch = peers(o),
+    old = members().filter((i) => !i.original);
+  selectMembers(
+    old.includes(o) ? old.filter((i) => !batch.includes(i)) : old.concat(batch),
+  );
+}
+function replaceMembers(list) {
+  checkpoint();
+  const byId = new Map(list.map((i) => [i.id, i]));
+  items = items.map((i) => byId.get(i.id) || i);
+  selectMembers(list);
+}
+function offset(list, dx, dy) {
+  const { width, height } = current().view;
+  for (const i of list) {
+    dx = Math.max(-i.x, Math.min(dx, width - i.x - i.w));
+    dy = Math.max(-i.y, Math.min(dy, height - i.y - i.h));
+  }
+  return list.map((i) => ({ ...i, x: i.x + dx, y: i.y + dy }));
+}
+function setMulti(value) {
+  multi = value;
+  $("multi").setAttribute("aria-pressed", String(value));
+}
+click("multi", () => {
+  stopDrawing();
+  if (selecting) $("selectText").click();
+  setMulti(!multi);
+  if (multi) toast("Tap elements to select them, then choose Group.");
+});
+function groupSelection(ungroup) {
+  if (members().length < 2) return;
+  const group = ungroup ? undefined : crypto.randomUUID();
+  setMulti(false);
+  replaceMembers(members().map((i) => ({ ...i, group })));
+}
+click("group", () => groupSelection(grouped()));
+function copyElements() {
+  if (!selected) return;
+  copiedText = "";
+  clipboard = items.filter((i) => members().includes(i));
+  $("paste").disabled = false;
+  const text = clipboard
+    .filter((i) => i.text)
+    .map((i) => i.text)
+    .join("\n");
+  if (text) navigator.clipboard?.writeText(text).catch(() => {});
+  toast("Copied. Paste on this page or another page.");
+}
+async function pasteElements(list) {
+  if (!list.length) return;
+  const num = n,
+    groups = new Map(),
+    copies = [];
+  for (const o of list) {
+    if (o.group && !groups.has(o.group))
+      groups.set(o.group, crypto.randomUUID());
+    let copy = {
+      ...o,
+      n: num,
+      id: crypto.randomUUID(),
+      original: false,
+      group: groups.get(o.group),
+    };
+    if (o.text && o.n !== num) {
+      copy.native = null;
+      if (!o.choice || o.choice === "pdf") {
+        const choice = choices[Math.max(0, families.indexOf(o.base))];
+        try {
+          await loadFace(choice);
+        } catch {
+          toast("Unable to load font.");
+          return;
+        }
+        copy = { ...copy, font: choice, choice, italic: "", weight: "" };
+      }
+    }
+    if (n !== num) return;
+    copies.push(fit(copy));
+  }
+  if (selecting) $("selectText").click();
+  const result = offset(copies, 16, 16);
+  checkpoint();
+  items.push(...result);
+  selectMembers(result);
+}
+click("copy", copyElements);
+let copiedText = "";
+document.addEventListener("copy", () => {
+  const selection = window.getSelection();
+  if (
+    selecting &&
+    selection.toString() &&
+    layer.contains(selection.anchorNode)
+  ) {
+    copiedText = selection.toString();
+    $("paste").disabled = false;
+  }
+});
+click("paste", () => {
+  if (copiedText) {
+    if (selecting) $("selectText").click();
+    $("add").click();
+    $("value").value = copiedText;
+    return;
+  }
+  pasteElements(clipboard);
+});
+click("duplicate", () => pasteElements(members()));
+window.addEventListener("keydown", (e) => {
+  if (
+    !current() ||
+    document.querySelector("dialog[open]") ||
+    e.target.matches("input,textarea,select") ||
+    e.altKey
+  )
+    return;
+  const key = e.key.toLowerCase(),
+    mod = e.ctrlKey || e.metaKey;
+  if (!mod && key === "escape") {
+    setMulti(false);
+    stopDrawing();
+    selected = null;
+    paint();
+    return;
+  }
+  if (!mod && selected && ["delete", "backspace"].includes(key)) {
+    e.preventDefault();
+    $("remove").click();
+    return;
+  }
+  if (!mod) return;
+  if (key === "c" && (!selected || window.getSelection()?.toString())) return;
+  const action = {
+    "+": "plus",
+    "=": "plus",
+    "-": "minus",
+    0: "zoom",
+    s: "save",
+    c: "copy",
+    v: "paste",
+    d: "duplicate",
+    z: e.shiftKey ? "redo" : "undo",
+    y: "redo",
+  }[key];
+  if (key === "g" && members().length > 1) {
+    e.preventDefault();
+    groupSelection(e.shiftKey);
+    return;
+  }
+  if (!action || (["copy", "duplicate"].includes(action) && !selected)) return;
+  e.preventDefault();
+  $(action).click();
+});
+workspace.addEventListener(
+  "wheel",
+  (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    $(e.deltaY < 0 ? "plus" : "minus").click();
+  },
+  { passive: false },
+);
+
+click("closePages", () => $("overview").close());
+click("pagesBtn", async () => {
+  const dialog = $("overview"),
+    grid = $("grid");
+  grid.textContent = "Preparing pages...";
+  dialog.showModal();
+  let preview, observer;
+  let closed = false;
+  dialog.onclose = () => {
+    closed = true;
+    observer?.disconnect();
+    preview?.destroy();
+    grid.replaceChildren();
+  };
+  try {
+    const data = items.length ? await buildPDF() : bytes.slice();
+    if (closed) return;
+    preview = await reader.getDocument({
+      data,
+      useSystemFonts: true,
+      isEvalSupported: false,
+    }).promise;
+    if (closed) {
+      preview.destroy();
+      return;
+    }
+    grid.replaceChildren();
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries)
+          if (entry.isIntersecting) {
+            const button = entry.target;
+            observer.unobserve(button);
+            renderThumb(button).catch(() => {
+              if (!closed) button.append("Preview unavailable");
+            });
+          }
+      },
+      { root: dialog, rootMargin: "300px" },
+    );
+    async function renderThumb(button) {
+      const page = await preview.getPage(+button.value);
+      if (closed) return;
+      const view = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({
+        scale: Math.min(420 / view.width, 560 / view.height),
+      });
+      const canvas = surface(viewport.width, viewport.height);
+      await page.render({ canvas, viewport }).promise;
+      if (!closed) button.prepend(canvas);
+    }
+    for (let i = 1; i <= preview.numPages; i++) {
+      const button = document.createElement("button");
+      button.value = i;
+      button.textContent = "Page " + i;
+      button.setAttribute("aria-current", String(i === n));
+      button.onclick = () => {
+        dialog.close();
+        if (i !== n) navigate(i);
+      };
+      grid.append(button);
+      observer.observe(button);
+    }
+  } catch (e) {
+    if (!closed) grid.textContent = e.message;
+  }
+});
+import { drawingBoard } from "./drawing.js";
+const stopDrawing = drawingBoard(
+  $,
+  () => current().view,
+  (shape) => {
+    change({ ...shape, id: crypto.randomUUID(), n });
+    selected = null;
+    paint();
+  },
+  () => {
+    if (selecting) $("selectText").click();
+    selected = null;
+    setMulti(false);
+    paint();
+  },
+);
+import { listDrafts, saveDraft, getDraft, deleteDraft } from "./drafts.js";
+click("returnHome", () => $("home").click());
+click("newDoc", async () => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage(presets.A4);
+  await openFile(
+    new File([await pdf.save()], "Untitled.pdf", { type: "application/pdf" }),
+  );
+});
+click("save", () => {
+  if (busy) return;
+  $("projectName").value = $("filename").textContent.replace(/\.pdf$/i, "");
+  $("saveError").textContent = "";
+  $("saveDialog").showModal();
+  $("projectName").select();
+});
+$("saveForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (busy) return;
+  const name = $("projectName")
+    .value.trim()
+    .replace(/\.pdf$/i, "");
+  if (!name) {
+    $("saveError").textContent = "Enter a project name.";
+    return;
+  }
+  busy = true;
+  const id = projectId || crypto.randomUUID(),
+    snapshot = items;
+  try {
+    // PDF.js fonts and PDF object references must be rebuilt from the source PDF.
+    const stored = snapshot.map(({ native, ...o }) => {
+      const nativeId = native
+        ? pages.get(o.n).hits.find((h) => h.native === native)?.id
+        : null;
+      return { ...o, nativeId };
+    });
+    await saveDraft({ id, name, bytes, n, items: stored });
+    projectId = id;
+    savedItems = snapshot;
+    $("filename").textContent = name + ".pdf";
+    $("saveDialog").close();
+    toast("Saved on this device. Reopen from Home.");
+  } catch {
+    $("saveError").textContent =
+      "Could not save locally. Check browser storage or download a PDF.";
+  } finally {
+    busy = false;
+  }
+};
+async function showDrafts() {
+  try {
+    const drafts = await listDrafts();
+    $("library").hidden = !drafts.length;
+    $("drafts").replaceChildren();
+    for (const { name, id, updated } of drafts.sort(
+      (a, b) => b.updated - a.updated,
+    )) {
+      const row = document.createElement("div"),
+        open = document.createElement("button"),
+        remove = document.createElement("button");
+      open.textContent = name;
+      const date = document.createElement("small");
+      date.textContent = new Date(updated).toLocaleString();
+      open.append(date);
+      open.onclick = async () => {
+        try {
+          const draft = await getDraft(id);
+          await openFile(
+            new File([draft.bytes], draft.name + ".pdf", {
+              type: "application/pdf",
+            }),
+            draft,
+          );
+        } catch {
+          toast("Could not open this local project.");
+        }
+      };
+      remove.textContent = "Delete";
+      remove.onclick = async () => {
+        if (
+          !confirm("Delete the saved project “" + name + "” from this device?")
+        )
+          return;
+        try {
+          await deleteDraft(id);
+          await showDrafts();
+        } catch {
+          toast("Could not delete this project.");
+        }
+      };
+      row.append(open, remove);
+      $("drafts").append(row);
+    }
+  } catch {
+    toast("Local project storage is unavailable in this browser.");
+  }
+}
+showDrafts();

@@ -11,7 +11,7 @@
   </head>
   <body>
     <header>
-      <button id="home">
+      <button id="home" title="Home and saved projects">
         <svg width="33" height="34" viewBox="0 0 34 34">
           <path
             fill="currentColor"
@@ -22,7 +22,8 @@
       </button>
       <span id="filename"></span>
       <div id="exports" hidden>
-        <button id="mail" title="Email or share" aria-label="Email or share">
+        <button id="save" title="Save locally (Ctrl or Cmd S)">Save</button
+        ><button id="mail" title="Email or share" aria-label="Email or share">
           <i data-lucide="mail"></i></button
         ><button class="primary" id="download" aria-label="Download PDF">
           <i data-lucide="download"></i><span>Download</span>
@@ -38,6 +39,11 @@
         <p>
           Add text, sign documents, and insert images right in your browser.
         </p>
+        <div id="library" hidden>
+          <h2>Saved on this device</h2>
+          <article id="drafts"></article>
+        </div>
+        <button id="newDoc">+ Create new</button>
         <div id="drop">
           <svg
             class="art"
@@ -133,9 +139,45 @@
         ><button id="add"><i data-lucide="type"></i>Text</button
         ><button id="sign"><i data-lucide="signature"></i>Sign</button
         ><button id="picture"><i data-lucide="image"></i>Image</button>
+        <button id="draw" aria-pressed="false">Draw</button>
+        <button
+          id="multi"
+          aria-pressed="false"
+          title="Select multiple elements or Shift-click"
+        >
+          Multi-select
+        </button>
+        <button id="paste" disabled>Paste</button>
+        <button id="returnHome">Home</button
+        ><button id="pagesBtn">All pages</button>
+      </nav>
+      <nav id="drawTools" hidden>
+        <select id="tool" aria-label="Drawing tool">
+          <option>Pen</option>
+          <option>Line</option>
+          <option>Rectangle</option>
+          <option>Ellipse</option>
+          <option>Triangle</option>
+          <option>Custom shape</option>
+        </select>
+        <input
+          type="color"
+          id="stroke"
+          aria-label="Drawing color"
+          value="#087c86"
+        />
+        <select id="thickness" aria-label="Stroke width">
+          <option>1</option>
+          <option selected>3</option>
+          <option>6</option>
+          <option>10</option>
+        </select>
+        <label><input type="checkbox" id="fillShape" />Fill</label>
+        <button id="doneDraw">Done</button>
       </nav>
       <div id="properties" hidden>
-        <button id="edit">Edit</button
+        <button id="copy">Copy</button><button id="duplicate">Duplicate</button
+        ><button id="group">Group</button><button id="edit">Edit</button
         ><select id="family" aria-label="Font"></select
         ><input
           id="size"
@@ -151,16 +193,21 @@
           <i data-lucide="trash-2"></i>
         </button>
       </div>
+      <button id="sheet" title="Change paper size"></button>
       <div id="workspace">
-        <div id="page">
-          <canvas id="paper"></canvas>
-          <div id="layer"></div>
+        <div id="frame">
+          <div id="page">
+            <canvas id="paper"></canvas>
+            <div id="layer"></div>
+          </div>
         </div>
       </div>
       <nav>
         <button id="prev">‹</button><span id="number"></span
-        ><button id="next">›</button><button id="minus">−</button
-        ><button id="zoom">Fit</button><button id="plus">+</button
+        ><button id="next">›</button
+        ><button id="minus" title="Zoom out (Ctrl or Cmd -)">−</button
+        ><button id="zoom" title="Fit page width (Ctrl or Cmd 0)">Fit</button
+        ><button id="plus" title="Zoom in (Ctrl or Cmd +)">+</button
         ><button
           id="selectText"
           aria-pressed="false"
@@ -176,6 +223,31 @@
       id="photo"
       accept="image/*"
     />
+    <dialog id="overview">
+      <div>
+        <h2>All pages</h2>
+        <button id="closePages">Close</button>
+      </div>
+      <article id="grid"></article>
+    </dialog>
+    <dialog id="saveDialog">
+      <form id="saveForm">
+        <h2>Save locally</h2>
+        <label
+          >Project name<input id="projectName" maxlength="120" required
+        /></label>
+        <p>
+          Reopen this editable project from Home in this browser. Clearing site
+          data removes saved projects. Download a PDF for a separate copy.
+        </p>
+        <small id="saveError" role="alert"></small>
+        <div>
+          <button type="button" onclick="this.closest('dialog').close()">
+            Cancel</button
+          ><button class="primary">Save locally</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="prefs">
       <h2>Settings</h2>
       <label
@@ -192,6 +264,85 @@
         </button>
       </div>
     </dialog>
+
+    <dialog id="paperDialog">
+      <form id="paperForm">
+        <h2>Paper size</h2>
+        <small id="dimensions"></small>
+        <label>Preset<select id="preset"></select></label>
+        <label
+          >Width (in)<input
+            id="pw"
+            type="number"
+            step="any"
+            min="0.5"
+            max="200"
+            required
+        /></label>
+        <label
+          >Height (in)<input
+            id="ph"
+            type="number"
+            step="any"
+            min="0.5"
+            max="200"
+            required
+        /></label>
+        <label
+          >Apply to<select id="scope">
+            <option value="all">All pages</option>
+            <option value="one">Current page</option>
+          </select></label
+        >
+        <p>Fit and center each page without stretching.</p>
+        <div>
+          <button type="button" onclick="this.closest('dialog').close()">
+            Cancel</button
+          ><button class="primary">Apply</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="photoDialog">
+      <form id="photoForm">
+        <h2>Edit image</h2>
+        <canvas id="preview"></canvas>
+        <small>Drag across the image to crop. Press Enter to apply.</small>
+        <div>
+          <button type="button" id="uncrop">Reset crop</button
+          ><label
+            ><input type="checkbox" id="clearBg" />Remove background</label
+          >
+        </div>
+        <label id="toleranceRow"
+          >Tolerance<input type="range" id="tolerance" min="0" max="200"
+        /></label>
+        <small
+          >Removes similar colors connected to the edges. Works best on plain
+          backgrounds.</small
+        >
+        <label
+          >Width (pt)<input
+            type="number"
+            id="iw"
+            min="0.01"
+            step="any"
+            required
+        /></label>
+        <label
+          >Height (pt)<input
+            type="number"
+            id="ih"
+            min="0.01"
+            step="any"
+            required
+        /></label>
+        <div>
+          <button type="button" onclick="this.closest('dialog').close()">
+            Cancel</button
+          ><button class="primary">Apply</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="writing">
       <form id="form">
         <h2>Edit text</h2>
@@ -202,6 +353,27 @@
           rows="4"
           placeholder="Enter text"
         ></textarea>
+        <section id="format">
+          <label>Font<select id="typeface"></select></label>
+          <label
+            >Size (pt)<input
+              id="points"
+              type="number"
+              min="1"
+              max="500"
+              step="any"
+              required
+          /></label>
+          <label>Color<input type="color" id="color" /></label>
+          <label
+            >Line spacing<select id="spacing">
+              <option>1</option>
+              <option>1.25</option>
+              <option>1.5</option>
+              <option>2</option>
+            </select></label
+          >
+        </section>
         <div>
           <button type="button" onclick="this.closest('dialog').close()">
             Cancel</button

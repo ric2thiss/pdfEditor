@@ -70,7 +70,7 @@ export function textWriter(output) {
       if (!line) continue;
       const [x, y] = view.convertToPdfPoint(
         o.x,
-        o.y + o.baseline + i * o.size * 1.25,
+        o.y + o.baseline + i * o.size * (o.spacing ?? 1.25),
       );
       const opts = {
         x,
