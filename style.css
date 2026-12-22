@@ -499,7 +499,7 @@ nav button[aria-pressed="true"],
   grid-template-columns: repeat(auto-fill, minmax(min(165px, 100%), 1fr));
   gap: 14px;
 }
-#grid button {
+#grid .openPage {
   flex-direction: column;
   min-height: 230px;
   font-size: 13px;
@@ -512,7 +512,10 @@ nav button[aria-pressed="true"],
 }
 #grid canvas {
   width: 100%;
-  height: 210px;
+  aspect-ratio: 1;
+  height: auto;
+  transform: rotate(var(--angle));
+  pointer-events: none;
   object-fit: contain;
 }
 #format {
@@ -595,5 +598,77 @@ nav button[aria-pressed="true"],
   }
   #home {
     font-size: 16px;
+  }
+}
+
+#overview > div {
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+}
+#overview h2,
+#overview small {
+  margin: 0;
+}
+#pageCount {
+  color: var(--deep);
+  font-weight: 500;
+}
+#closePages {
+  background: var(--accent);
+  color: var(--contrast);
+}
+#grid .openPage {
+  width: 100%;
+  cursor: grab;
+  user-select: none;
+  touch-action: pan-y;
+  justify-content: flex-end;
+}
+#grid .pageCard {
+  min-width: 0;
+  scroll-margin-top: 90px;
+}
+.pageCard nav {
+  margin-top: 4px;
+  padding: 2px;
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+}
+.pageCard nav button {
+  padding: 9px 0;
+  min-width: 0;
+}
+.pageCard .grip {
+  cursor: grab;
+  touch-action: none;
+  color: var(--muted);
+}
+.pageCard .deletePage:hover {
+  color: #bc3945;
+}
+.pageCard.dragging {
+  opacity: 0.5;
+}
+#grid .dropTarget .openPage {
+  outline: 3px solid var(--deep);
+  background: var(--soft);
+}
+@media (max-width: 600px) {
+  #overview {
+    padding: 0 10px 12px;
+  }
+  #overview small {
+    order: 3;
+    width: 100%;
+  }
+  #grid {
+    gap: 8px;
+  }
+  #grid .openPage {
+    min-height: 160px;
+    padding: 5px;
   }
 }

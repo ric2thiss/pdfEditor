@@ -273,7 +273,7 @@ try {
   await p.keyboard.press("Control+c");
   await p.click("#pagesBtn");
   await p.locator("#grid canvas").nth(1).waitFor();
-  await p.locator("#grid button").last().click();
+  await p.locator("#grid .openPage").last().click();
   await p.waitForFunction(
     () => document.querySelector("#number").textContent === "2 / 2",
   );
@@ -296,6 +296,122 @@ try {
   await p.click("#newDoc");
   await p.waitForSelector("#sheet");
   assert((await p.textContent("#sheet")).includes("A4"));
+
+  await p.click("#pagesBtn");
+  await p.waitForSelector("#grid canvas");
+  assert(await p.isDisabled(".deletePage"));
+  await p.click("#closePages");
+  await p.click("#returnHome");
+  await p.click("#sample");
+  await p.waitForSelector(".hit");
+  await p.locator(".hit").nth(3).hover();
+  await p.mouse.down();
+  await p.waitForTimeout(500);
+  await p.mouse.up();
+  await p.fill("#value", "Prepared for Taylor");
+  await p.click("#form .primary");
+  await p.click("#add");
+  await p.fill("#value", "Original");
+  await p.click("#form .primary");
+  await p.waitForSelector("#writing", { state: "hidden" });
+  await p.click("#pagesBtn");
+  const cards = p.locator(".pageCard");
+  await cards.first().locator(".duplicatePage").click();
+  await cards.nth(1).locator(".rotatePage").click();
+  await cards.nth(1).locator(".addPage").click();
+  await cards.last().locator(".duplicatePage").click();
+  assert.equal(await cards.count(), 4);
+  await cards.last().locator(".deletePage").click();
+  assert.equal(await cards.count(), 3);
+  await p.locator("#grid canvas").nth(2).waitFor();
+  await p.screenshot({ type: "png", path: "overview.local" });
+  await cards
+    .nth(1)
+    .locator(".openPage")
+    .dragTo(cards.first().locator(".openPage"));
+  await p.click("#closePages");
+  const atPage = (label) =>
+    p.waitForFunction(
+      (label) => document.querySelector("#number").textContent === label,
+      label,
+    );
+  await atPage("3 / 3");
+  assert.equal(await shapes.count(), 0);
+  await p.click("#undo");
+  await atPage("1 / 1");
+  await p.click("#redo");
+  await atPage("2 / 3");
+  await p.click("#prev");
+  await atPage("1 / 3");
+  assert.equal(await shapes.count(), 2);
+  await shapes.last().click();
+  await p.click("#edit");
+  await p.fill("#value", "Duplicate");
+  await p.click("#form .primary");
+  await p.waitForSelector("#writing", { state: "hidden" });
+  await p.click("#save");
+  await p.fill("#projectName", "Arranged");
+  await p.click("#saveForm .primary");
+  await p.waitForSelector("#saveDialog", { state: "hidden" });
+  await p.click("#returnHome");
+  await p.locator("#drafts button").filter({ hasText: "Arranged" }).click();
+  await atPage("1 / 3");
+  const downloadPages = p.waitForEvent("download");
+  await p.click("#download");
+  const exported = await readFile(await (await downloadPages).path());
+  const arranged = await PDFDocument.load(exported);
+  assert.deepEqual(
+    arranged
+      .getPages()
+      .map((page) => [
+        page.getWidth(),
+        page.getHeight(),
+        page.getRotation().angle,
+      ]),
+    [
+      [595, 842, 90],
+      [595, 842, 0],
+      [842, 595, 0],
+    ],
+  );
+  const rendered = await getDocument({
+    useSystemFonts: true,
+    data: new Uint8Array(exported),
+  }).promise;
+  try {
+    for (const [i, word] of ["Duplicate", "Original", ""].entries()) {
+      const page = await rendered.getPage(i + 1);
+      const strings = (await page.getTextContent()).items.map((t) => t.str);
+      if (!word) assert.equal(strings.length, 0);
+      else {
+        assert(strings.includes(word));
+        assert(strings.includes("Prepared for Taylor"));
+      }
+    }
+  } finally {
+    await rendered.destroy();
+  }
+
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.tap("#pagesBtn");
+  await p.locator("#grid canvas").nth(2).waitFor();
+  await cards.first().locator(".deletePage").tap();
+  await cards.first().locator(".deletePage").tap();
+  assert(await cards.first().locator(".deletePage").isDisabled());
+  await p.tap("#closePages");
+  await atPage("1 / 1");
+  assert.equal(await shapes.count(), 0);
+  await p.tap("#add");
+  await p.fill("#value", "New page");
+  await p.tap("#form .primary");
+  await p.waitForSelector(".item");
+  const onlyBlank = p.waitForEvent("download");
+  await p.tap("#download");
+  const lastPDF = await PDFDocument.load(
+    await readFile(await (await onlyBlank).path()),
+  );
+  assert.equal(lastPDF.getPageCount(), 1);
+  assert.deepEqual(lastPDF.getPage(0).getSize(), { width: 842, height: 595 });
   console.log("passed");
 } finally {
   await browser.close();

@@ -106,6 +106,25 @@ click("reset", () => {
   theme();
 });
 
+import { organize } from "./organize.js";
+let initialOrder = [];
+// Stable page IDs keep edits attached when their displayed page numbers change.
+const order = () => items.find((i) => i.order)?.order || initialOrder;
+const entry = (id) => order().find((p) => p.id === id);
+const pageIndex = () => order().findIndex((p) => p.id === n);
+const angle = () => entry(n)?.angle || 0;
+function localDelta(x, y) {
+  switch (angle()) {
+    case 90:
+      return [y, -x];
+    case 180:
+      return [-x, -y];
+    case 270:
+      return [-y, x];
+    default:
+      return [x, y];
+  }
+}
 let savedItems, projectId;
 let bytes,
   doc,
@@ -147,9 +166,15 @@ function change(obj) {
   paint();
 }
 function history(from, to) {
-  if (!from.length) return;
+  if (!from.length || busy) return;
+  const previous = order(),
+    index = pageIndex();
   to.push(items);
   items = from.pop();
+  if (previous !== order()) {
+    navigate(entry(n) ? n : order()[Math.min(index, order().length - 1)].id);
+    return;
+  }
   selected = null;
   layout();
 }
@@ -231,7 +256,13 @@ async function openFile(file, draft) {
     $("start").hidden = document.querySelector("footer").hidden = true;
     $("exports").hidden = $("editor").hidden = false;
 
+    initialOrder = Array.from({ length: doc.numPages }, (_, i) => ({
+      id: i + 1,
+      src: i + 1,
+      angle: 0,
+    }));
     if (draft) {
+      items = draft.items;
       await Promise.all(
         choices
           .filter((name) => draft.items.some((o) => o.choice === name))
@@ -273,8 +304,24 @@ async function openFile(file, draft) {
   }
 }
 async function render(num, indexOnly = false, needsFonts = false) {
-  const page = await doc.getPage(num),
-    view = page.getViewport({ scale: 1 });
+  const descriptor = entry(num);
+  let page;
+  if (descriptor.src) page = await doc.getPage(descriptor.src);
+  else {
+    const blank = await PDFDocument.create();
+    blank.addPage(descriptor.blank);
+    const temp = await reader.getDocument({ data: await blank.save() }).promise;
+    page = await temp.getPage(1);
+    const view = page.getViewport({ scale: 1 });
+    pages.set(num, { view, hits: [], common: null });
+    await temp.destroy();
+    if (indexOnly) return;
+    const canvas = surface(1, 1);
+    canvas.getContext("2d").fillStyle = "white";
+    canvas.getContext("2d").fillRect(0, 0, canvas.width, canvas.height);
+    return showPage(num, canvas);
+  }
+  const view = page.getViewport({ scale: 1 });
   const resolution = Math.min(
     2.5,
     Math.sqrt(10000000 / (view.width * view.height)),
@@ -286,7 +333,7 @@ async function render(num, indexOnly = false, needsFonts = false) {
     const content = await page.getTextContent(),
       hits = [];
     const mapping = await indexText(
-      source.getPage(num - 1),
+      source.getPage(descriptor.src - 1),
       page,
       content,
     ).catch((e) => {
@@ -358,6 +405,9 @@ async function render(num, indexOnly = false, needsFonts = false) {
     pages.set(num, { view, hits, common });
   }
   if (indexOnly) return;
+  showPage(num, canvas);
+}
+function showPage(num, canvas) {
   n = num;
   selected = null;
   ratio = 1;
@@ -365,9 +415,9 @@ async function render(num, indexOnly = false, needsFonts = false) {
   revision++;
   canvas.id = "paper";
   $("paper").replaceWith(canvas);
-  $("number").textContent = n + " / " + doc.numPages;
-  $("prev").disabled = n === 1;
-  $("next").disabled = n === doc.numPages;
+  $("number").textContent = pageIndex() + 1 + " / " + order().length;
+  $("prev").disabled = pageIndex() === 0;
+  $("next").disabled = pageIndex() === order().length - 1;
   layout();
   workspace.scrollTo(0, 0);
 }
@@ -384,14 +434,18 @@ async function navigate(num) {
     busy = false;
   }
 }
-click("prev", () => navigate(n - 1));
-click("next", () => navigate(n + 1));
+click("prev", () => navigate(order()[pageIndex() - 1].id));
+click("next", () => navigate(order()[pageIndex() + 1].id));
 function layout() {
   if (!current()) return;
   const { view } = current();
   const { w, h } = dimensions();
   const zoom = Math.min(1.35, (workspace.clientWidth - 32) / w) * ratio;
-  scale = zoom * Math.min(w / view.width, h / view.height);
+  const sideways = angle() % 180 !== 0;
+  scale =
+    zoom *
+    Math.min((sideways ? h : w) / view.width, (sideways ? w : h) / view.height);
+  $("page").style.transform = "rotate(" + angle() + "deg)";
   $("sheet").textContent =
     presetName(w, h) + " · " + inches(w) + " × " + inches(h) + " in ▾";
   Object.assign($("frame").style, {
@@ -582,7 +636,7 @@ async function refresh(edits) {
   if (key === previewKey || (!edits.length && !previewKey)) return;
   previewKey = key;
   const token = ++revision,
-    num = n,
+    num = entry(n).src,
     { view, hits } = current();
   let temp;
   try {
@@ -643,8 +697,7 @@ function bind(el, o, existing) {
       existing ? 420 : 0,
     );
     el.onpointermove = (ev) => {
-      const dx = ev.clientX - x,
-        dy = ev.clientY - y;
+      const [dx, dy] = localDelta(ev.clientX - x, ev.clientY - y);
       if (Math.hypot(dx, dy) < 5 && !moved) return;
       if (!ready) {
         cancel = true;
@@ -703,9 +756,13 @@ layer.onpointerdown = (e) => {
 function center() {
   const rect = layer.getBoundingClientRect(),
     frame = workspace.getBoundingClientRect();
+  const [dx, dy] = localDelta(
+    frame.left + frame.width / 2 - rect.left - rect.width / 2,
+    frame.top + frame.height / 2 - rect.top - rect.height / 2,
+  );
   return {
-    x: (frame.left + frame.width / 2 - rect.left) / scale,
-    y: (frame.top + frame.height / 2 - rect.top) / scale,
+    x: current().view.width / 2 + dx / scale,
+    y: current().view.height / 2 + dy / scale,
   };
 }
 function write(o) {
@@ -952,11 +1009,32 @@ click("use", () => {
   }
 });
 async function buildPDF() {
-  const output = await PDFDocument.load(bytes.slice());
+  const sequence = order();
+  const structural =
+    sequence.length !== doc.numPages || sequence.some((p, i) => p.id !== i + 1);
+  const output = structural
+    ? await PDFDocument.create()
+    : await PDFDocument.load(bytes.slice());
+  if (structural) {
+    // Copy duplicate pages separately so resources and drawing streams stay independent.
+    const originals = sequence.filter((p) => typeof p.id === "number");
+    const copied = await output.copyPages(
+      source,
+      originals.map((p) => p.src - 1),
+    );
+    let index = 0;
+    for (const p of sequence) {
+      if (!p.src) output.addPage(p.blank);
+      else if (typeof p.id === "number") output.addPage(copied[index++]);
+      else output.addPage((await output.copyPages(source, [p.src - 1]))[0]);
+    }
+  }
   const writeText = textWriter(output);
-  for (const [num, { view, hits }] of pages) {
-    const page = output.getPage(num - 1),
-      local = items.filter((i) => i.n === num);
+  for (const [index, { id: num }] of sequence.entries()) {
+    const local = items.filter((i) => i.n === num);
+    if (!local.length) continue;
+    const { view, hits } = pages.get(num),
+      page = output.getPage(index);
     function location(o) {
       const [x, y] = view.convertToPdfPoint(o.x, o.y + o.h);
       return {
@@ -979,7 +1057,10 @@ async function buildPDF() {
     }
   }
   output.getPages().forEach((page, i) => {
-    const target = paperFor(i + 1);
+    const { id, angle } = sequence[i];
+    if (angle)
+      page.setRotation(degrees((page.getRotation().angle + angle) % 360));
+    const target = paperFor(id);
     if (target) resizePage(page, target);
   });
   return output.save();
@@ -1042,7 +1123,10 @@ $("preset").replaceChildren(
 );
 function dimensions() {
   const { width, height } = current().view;
-  return paperFor(n) || { w: width, h: height };
+  return (
+    paperFor(n) ||
+    (angle() % 180 ? { w: height, h: width } : { w: width, h: height })
+  );
 }
 click("sheet", () => {
   const { w, h } = dimensions();
@@ -1290,77 +1374,85 @@ workspace.addEventListener(
   { passive: false },
 );
 
-click("closePages", () => $("overview").close());
 click("pagesBtn", async () => {
-  const dialog = $("overview"),
-    grid = $("grid");
-  grid.textContent = "Preparing pages...";
-  dialog.showModal();
-  let preview, observer;
-  let closed = false;
-  dialog.onclose = () => {
-    closed = true;
-    observer?.disconnect();
-    preview?.destroy();
-    grid.replaceChildren();
-  };
-  try {
-    const data = items.length ? await buildPDF() : bytes.slice();
-    if (closed) return;
-    preview = await reader.getDocument({
-      data,
-      useSystemFonts: true,
-      isEvalSupported: false,
-    }).promise;
-    if (closed) {
-      preview.destroy();
-      return;
+  if (busy) return;
+  stopDrawing();
+  const result = await organize(
+    order(),
+    n,
+    async () =>
+      reader.getDocument({
+        data: items.length ? await buildPDF() : bytes.slice(),
+        useSystemFonts: true,
+        isEvalSupported: false,
+      }).promise,
+  );
+  if (!result) return;
+  const { list, active, changed } = result;
+  if (changed) {
+    const next = [];
+    for (const p of list) {
+      const { id, from, angle } = p;
+      const cached = pages.get(from);
+      const groups = new Map();
+      if (id !== from && cached) {
+        const remap = (h) => ({
+          ...h,
+          id: id + h.id.slice(String(from).length),
+          n: id,
+        });
+        pages.set(id, {
+          ...cached,
+          hits: cached.hits.map(remap),
+          common: cached.common && remap(cached.common),
+        });
+      }
+      for (const o of items.filter((o) => o.n === from)) {
+        if (id === from) {
+          next.push(o);
+          continue;
+        }
+        if (o.group && !groups.has(o.group))
+          groups.set(o.group, crypto.randomUUID());
+        next.push({
+          ...o,
+          n: id,
+          id: o.original
+            ? id + o.id.slice(String(from).length)
+            : crypto.randomUUID(),
+          group: groups.get(o.group),
+        });
+      }
+      const size = entry(from) && paperFor(from);
+      if (size) {
+        const swap = (angle - (entry(from)?.angle || 0)) % 180;
+        next.push({
+          sheet: id,
+          w: swap ? size.h : size.w,
+          h: swap ? size.w : size.h,
+        });
+      }
     }
-    grid.replaceChildren();
-    observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries)
-          if (entry.isIntersecting) {
-            const button = entry.target;
-            observer.unobserve(button);
-            renderThumb(button).catch(() => {
-              if (!closed) button.append("Preview unavailable");
-            });
-          }
+    checkpoint();
+    items = [
+      {
+        order: list.map(({ id, src, angle, blank }) => ({
+          id,
+          src,
+          angle,
+          blank,
+        })),
       },
-      { root: dialog, rootMargin: "300px" },
-    );
-    async function renderThumb(button) {
-      const page = await preview.getPage(+button.value);
-      if (closed) return;
-      const view = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({
-        scale: Math.min(420 / view.width, 560 / view.height),
-      });
-      const canvas = surface(viewport.width, viewport.height);
-      await page.render({ canvas, viewport }).promise;
-      if (!closed) button.prepend(canvas);
-    }
-    for (let i = 1; i <= preview.numPages; i++) {
-      const button = document.createElement("button");
-      button.value = i;
-      button.textContent = "Page " + i;
-      button.setAttribute("aria-current", String(i === n));
-      button.onclick = () => {
-        dialog.close();
-        if (i !== n) navigate(i);
-      };
-      grid.append(button);
-      observer.observe(button);
-    }
-  } catch (e) {
-    if (!closed) grid.textContent = e.message;
+      ...next,
+    ];
   }
+  if (changed || active !== n) await navigate(active);
 });
 import { drawingBoard } from "./drawing.js";
 const stopDrawing = drawingBoard(
   $,
   () => current().view,
+  localDelta,
   (shape) => {
     change({ ...shape, id: crypto.randomUUID(), n });
     selected = null;

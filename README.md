@@ -17,7 +17,7 @@ Create new starts a blank A4 document. Use Save to keep an editable project in t
 - Use Ctrl on Windows or Linux and Command on Mac. Press + or - with that modifier to zoom, 0 to fit, S to save, C to copy, V to paste, D to duplicate, Z to undo and Shift+Z to redo. Modified scrolling also zooms.
 - Shift-click added elements or use Multi-select. Use Ctrl/Cmd+G to group, drag any member to move the group, and press Ctrl/Cmd+Shift+G to ungroup. Delete removes the selection. Escape deselects.
 - Draw with the pen or drag to create a shape. Custom shape closes a freehand outline. Choose Done to move or group drawings.
-- All pages shows a grid of current page previews. Select a page to edit it. The paper size button changes one page or the whole document.
+- All pages shows a grid of current page previews. Drag a thumbnail or its grip to reorder pages, or focus the grip and use the arrow keys. Use the controls below each page to insert a matching blank page, duplicate, rotate clockwise or delete. One page must remain. Choose Done or open a thumbnail to apply the changes together. Undo reverses the batch. The paper size button changes one page or the whole document.
 - Drag to crop uploaded images and press Enter to apply. Reopen Edit to reset the crop or adjust background removal, which works best with solid backgrounds.
 
 ## Editing
@@ -29,6 +29,8 @@ Create new starts a blank A4 document. Use Save to keep an editable project in t
 - Download saves a new copy. The envelope opens the device share sheet when file sharing is available. Otherwise it downloads the file and offers to open an email draft for manual attachment.
 
 ## Limits
+
+- Adding, duplicating, deleting or reordering pages rebuilds the exported page collection. Document-level features such as bookmarks and interactive forms may not carry over.
 
 - Supported existing text is rewritten directly in the PDF page content. Replacements stay searchable and use the original font resource, size, color and baseline. Longer lines can overlap nearby content because the page does not reflow. This editor is not a secure redaction tool.
 - Editing requires a horizontal text run that can be matched to its PDF drawing instructions. Complex encodings, inline images, nested forms, and separately positioned fragments can prevent matching. Missing font characters are flagged instead of substituting a different typeface. Scanned pages, outlines and rotated text can still receive overlays but have no supported editable text layer. There is no OCR.

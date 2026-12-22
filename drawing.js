@@ -1,4 +1,4 @@
-export function drawingBoard($, view, commit, clearSelection) {
+export function drawingBoard($, view, localDelta, commit, clearSelection) {
   const board = document.createElement("canvas");
   board.id = "board";
   const ctx = board.getContext("2d");
@@ -20,15 +20,13 @@ export function drawingBoard($, view, commit, clearSelection) {
   };
   function point(e) {
     const r = board.getBoundingClientRect();
+    const [x, y] = localDelta(
+      (e.clientX - r.left) / r.width - 0.5,
+      (e.clientY - r.top) / r.height - 0.5,
+    );
     return [
-      Math.max(
-        0,
-        Math.min(board.width, ((e.clientX - r.left) * board.width) / r.width),
-      ),
-      Math.max(
-        0,
-        Math.min(board.height, ((e.clientY - r.top) * board.height) / r.height),
-      ),
+      Math.max(0, Math.min(1, x + 0.5)) * board.width,
+      Math.max(0, Math.min(1, y + 0.5)) * board.height,
     ];
   }
   function render() {
