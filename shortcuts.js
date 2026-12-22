@@ -17,6 +17,7 @@ const commands = {
   draw: ["Toggle the drawing tools", "B"],
   multi: ["Select several objects", "V"],
   paste: ["Paste copied items or text", "Ctrl+V"],
+  merge: ["Append another PDF and arrange its pages", "J"],
   insertPage: ["Insert a blank page after this page", "N"],
   sheet: ["Change paper size", "P"],
   prev: ["Go to the previous visible page", "PageUp"],

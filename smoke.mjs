@@ -473,6 +473,79 @@ try {
   );
   assert.equal(lastPDF.getPageCount(), 1);
   assert.deepEqual(lastPDF.getPage(0).getSize(), { width: 842, height: 595 });
+
+  await p.reload();
+  await p.setViewportSize({ width: 1100, height: 850 });
+  await p.click("#sample");
+  await atPage("1 / 1");
+  await p.click("#add");
+  await p.fill("#value", "Keep this edit");
+  await p.click("#form .primary");
+  await p.waitForSelector(".item");
+  await p.setInputFiles("#mergeFile", {
+    name: "bad.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("invalid"),
+  });
+  await p.getByText(/Could not merge/).waitFor();
+  await atPage("1 / 1");
+  const incoming = await PDFDocument.create();
+  incoming.addPage([420, 600]).drawText("Imported A");
+  incoming.addPage([720, 410]).drawText("Imported B");
+  const picker = p.waitForEvent("filechooser");
+  await p.click("#merge");
+  await (
+    await picker
+  ).setFiles({
+    name: "incoming.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await incoming.save()),
+  });
+  await p.locator("#grid canvas").nth(2).waitFor();
+  await p.click("#closePages");
+  await atPage("2 / 3");
+  await p.click("#undo");
+  await atPage("1 / 1");
+  await p.click("#redo");
+  await atPage("1 / 3");
+  await p.click("#pagesBtn");
+  await p.locator("#grid canvas").nth(2).waitFor();
+  await cards
+    .last()
+    .locator(".openPage")
+    .dragTo(cards.first().locator(".openPage"));
+  await p.click("#closePages");
+  await atPage("2 / 3");
+  await p.click("#save");
+  await p.fill("#projectName", "Combined");
+  await p.click("#saveForm .primary");
+  await p.click("#returnHome");
+  await p.locator("#drafts button").filter({ hasText: "Combined" }).click();
+  await atPage("2 / 3");
+  await p.waitForSelector(".item");
+  const mergedDownload = p.waitForEvent("download");
+  await p.click("#download");
+  const mergedData = await readFile(await (await mergedDownload).path());
+  const merged = await getDocument({
+    data: new Uint8Array(mergedData),
+    useSystemFonts: true,
+  }).promise;
+  try {
+    assert.equal(merged.numPages, 3);
+    for (const [i, expected] of [
+      "Imported B",
+      "Keep this edit",
+      "Imported A",
+    ].entries()) {
+      const page = await merged.getPage(i + 1);
+      assert.equal(page.view[2], [720, 595, 420][i]);
+      assert(
+        (await page.getTextContent()).items.some((t) => t.str === expected),
+      );
+    }
+  } finally {
+    await merged.destroy();
+  }
   console.log("passed");
 } finally {
   await browser.close();

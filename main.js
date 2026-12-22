@@ -154,8 +154,9 @@ const surface = (w, h) =>
     width: Math.ceil(w),
     height: Math.ceil(h),
   });
+const snapshotState = () => ({ items, bytes, source, doc });
 function checkpoint() {
-  past.push(items);
+  past.push(snapshotState());
   future = [];
   items = items.slice();
 }
@@ -170,8 +171,8 @@ function history(from, to) {
   if (!from.length || busy) return;
   const previous = order(),
     index = pageIndex();
-  to.push(items);
-  items = from.pop();
+  to.push(snapshotState());
+  ({ items, bytes, source, doc } = from.pop());
   if (previous !== order()) {
     navigate(entry(n) ? n : order()[Math.min(index, order().length - 1)].id);
     return;
@@ -1540,6 +1541,69 @@ const stopDrawing = drawingBoard(
 );
 import { listDrafts, saveDraft, getDraft, deleteDraft } from "./drafts.js";
 click("returnHome", () => $("home").click());
+
+click("merge", () => {
+  if (!busy) $("mergeFile").click();
+});
+$("mergeFile").onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file || busy || !doc) return;
+  busy = true;
+  const editor = $("editor");
+  editor.inert = true;
+  toast("Merging PDF...");
+  let pendingDoc, first;
+  try {
+    const upload = await PDFDocument.load(await file.arrayBuffer());
+    if (!upload.getPageCount()) throw Error("Empty PDF");
+    // Append pristine source pages. The separate edit layer remains editable.
+    const combined = await PDFDocument.load(bytes.slice());
+    first = combined.getPageCount() + 1;
+    const added = await combined.copyPages(upload, upload.getPageIndices());
+    added.forEach((page) => combined.addPage(page));
+    const data = await combined.save();
+    const nextSource = await PDFDocument.load(data.slice());
+    pendingDoc = await reader.getDocument({
+      data: data.slice(),
+      fontExtraProperties: true,
+      useSystemFonts: true,
+      isEvalSupported: false,
+    }).promise;
+    await pendingDoc.getPage(first);
+    const imported = added.map((_, i) => ({
+      id: first + i,
+      src: first + i,
+      angle: 0,
+    }));
+    const list = order().concat(imported);
+    checkpoint();
+    // A new merge after Undo may reuse page numbers from the discarded redo branch.
+    for (const p of imported) pages.delete(p.id);
+    const globalSize = items.find((i) => i.sheet === "all");
+    if (globalSize) {
+      for (const p of order())
+        if (!items.some((i) => i.sheet === p.id))
+          items.push({ ...globalSize, sheet: p.id });
+    }
+    items = items.filter((i) => !i.order && i.sheet !== "all");
+    items.push({ order: list });
+    bytes = data;
+    source = nextSource;
+    doc = pendingDoc;
+    pendingDoc = null;
+    $("notice").hidden = true;
+  } catch {
+    await pendingDoc?.destroy();
+    toast("Could not merge this file. Choose a valid, unlocked PDF.");
+    return;
+  } finally {
+    busy = false;
+    editor.inert = false;
+  }
+  await navigate(first);
+  $("pagesBtn").click();
+};
 click("insertPage", () => {
   if (!current() || busy) return;
   const { w, h } = dimensions(),

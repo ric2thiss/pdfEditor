@@ -20,6 +20,10 @@ Open a PDF and use Add page (N) to insert a blank page after the current one. Us
 - Beside the page counter, choose Single (1), Show all (2) or Custom (3) to scroll through a range such as 1, 3-5. Filtering does not remove pages from export. Organize (G) shows a grid of page previews. Drag a thumbnail or its grip to reorder pages, or focus the grip and use the arrow keys. Use the controls below each page to insert a matching blank page, duplicate, rotate clockwise or delete. One page must remain. Choose Done or open a thumbnail to apply the changes together. Undo reverses the batch. The paper size button changes one page or the whole document.
 - Drag to crop uploaded images and press Enter to apply. Reopen Edit to reset the crop or adjust background removal, which works best with solid backgrounds.
 
+## Merging PDFs
+
+With a PDF open, choose Merge PDF (J) to append another unlocked PDF. Organize opens automatically. Drag pages into position and choose Done. Save keeps the editable project in this browser. Download exports the combined PDF.
+
 ## Editing
 
 - Choose a PDF or open the sample. Hold horizontal text for about half a second and release to edit, or continue dragging to move it.
