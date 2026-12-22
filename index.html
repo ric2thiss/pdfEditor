@@ -29,6 +29,23 @@
           <i data-lucide="download"></i><span>Download</span>
         </button>
       </div>
+      <button id="apps" popovertarget="appLinks">Apps</button>
+      <aside popover id="appLinks">
+        <a
+          id="signatureApp"
+          href="https://editmysignature-ric.vercel.app/"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Edit My Signature &#8599;</a
+        >
+        <a
+          id="designerApp"
+          href="https://designmypdf-ric.vercel.app/"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Design My PDF &#8599;</a
+        >
+      </aside>
       <button id="settings" aria-label="Settings">
         <i data-lucide="settings-2"></i><span>Settings</span>
       </button>
@@ -43,7 +60,7 @@
           <h2>Saved on this device</h2>
           <article id="drafts"></article>
         </div>
-        <button id="newDoc">+ Create new</button>
+
         <div id="drop">
           <svg
             class="art"
@@ -149,7 +166,7 @@
         </button>
         <button id="paste" disabled>Paste</button>
         <button id="returnHome">Home</button
-        ><button id="pagesBtn">All pages</button>
+        ><button id="insertPage">+ Add page</button>
       </nav>
       <nav id="drawTools" hidden>
         <select id="tool" aria-label="Drawing tool">
@@ -205,6 +222,12 @@
       <nav>
         <button id="prev">‹</button><span id="number"></span
         ><button id="next">›</button
+        ><span id="views"
+          ><button id="singleView" aria-pressed="true">Single</button
+          ><button id="allView" aria-pressed="false">Show all</button
+          ><button id="customView" aria-pressed="false">Custom</button></span
+        >
+        <button id="pagesBtn">Organize</button
         ><button id="minus" title="Zoom out (Ctrl or Cmd -)">−</button
         ><button id="zoom" title="Fit page width (Ctrl or Cmd 0)">Fit</button
         ><button id="plus" title="Zoom in (Ctrl or Cmd +)">+</button
@@ -223,9 +246,27 @@
       id="photo"
       accept="image/*"
     />
+    <dialog id="rangeDialog">
+      <form id="rangeForm">
+        <h2>Show selected pages</h2>
+        <label for="pageRange">Pages to show</label>
+        <input
+          id="pageRange"
+          required
+          placeholder="1, 3-5, 8"
+          autocomplete="off"
+        />
+        <small id="rangeHelp"></small>
+        <div>
+          <button type="button" onclick="this.closest('dialog').close()">
+            Cancel</button
+          ><button class="primary">Show pages</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="overview">
       <div>
-        <h2>All pages <span id="pageCount"></span></h2>
+        <h2>Organize pages <span id="pageCount"></span></h2>
         <small>Drag to reorder. Tap a page to edit.</small>
         <button id="closePages">Done</button>
       </div>

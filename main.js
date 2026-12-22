@@ -1,3 +1,4 @@
+import "./shortcuts.js";
 import { editImage } from "./image.js";
 import {
   PDFName,
@@ -176,7 +177,8 @@ function history(from, to) {
     return;
   }
   selected = null;
-  layout();
+  layout(true);
+  views.jump();
 }
 click("undo", () => history(past, future));
 click("redo", () => history(future, past));
@@ -407,10 +409,64 @@ async function render(num, indexOnly = false, needsFonts = false) {
   if (indexOnly) return;
   showPage(num, canvas);
 }
+import { pageViews } from "./views.js";
+let keepScroll = false;
+function slotSize(p) {
+  const paper = paperFor(p.id);
+  if (paper) return paper;
+  const page = p.src ? source.getPage(p.src - 1) : null;
+  const view = pages.get(p.id)?.view;
+  let w, h;
+  if (view) {
+    w = view.width;
+    h = view.height;
+  } else if (page) {
+    const box = page.getCropBox(),
+      unit =
+        page.node.lookupMaybe(PDFName.of("UserUnit"), PDFNumber)?.asNumber() ||
+        1;
+    w = box.width * unit;
+    h = box.height * unit;
+    if (page.getRotation().angle % 180) [w, h] = [h, w];
+  } else [w, h] = p.blank;
+  return p.angle % 180 ? { w: h, h: w } : { w, h };
+}
+async function previewPage(p) {
+  let temp;
+  try {
+    const edited = items.some((i) => i.n === p.id) || paperFor(p.id) || !p.src;
+    if (edited)
+      temp = await reader.getDocument({
+        data: await buildPDF([p]),
+        useSystemFonts: true,
+        isEvalSupported: false,
+      }).promise;
+    const page = await (temp || doc).getPage(temp ? 1 : p.src);
+    const rotation = (page.rotate + (temp ? 0 : p.angle)) % 360;
+    const base = page.getViewport({ scale: 1, rotation });
+    const viewport = page.getViewport({
+      scale: Math.min(2, 1600 / Math.max(base.width, base.height)),
+      rotation,
+    });
+    const canvas = surface(viewport.width, viewport.height);
+    await page.render({ canvas, viewport }).promise;
+    return canvas;
+  } finally {
+    await temp?.destroy();
+  }
+}
+const views = pageViews({
+  sequence: order,
+  current: () => n,
+  go: navigate,
+  size: slotSize,
+  preview: previewPage,
+  locked: () => busy || !!document.querySelector("dialog[open]"),
+});
 function showPage(num, canvas) {
   n = num;
   selected = null;
-  ratio = 1;
+  if (!views.continuous()) ratio = 1;
   previewKey = "";
   revision++;
   canvas.id = "paper";
@@ -419,10 +475,11 @@ function showPage(num, canvas) {
   $("prev").disabled = pageIndex() === 0;
   $("next").disabled = pageIndex() === order().length - 1;
   layout();
-  workspace.scrollTo(0, 0);
+  if (!keepScroll) views.jump();
 }
-async function navigate(num) {
+async function navigate(num, preserve = false) {
   if (busy) return;
+  keepScroll = preserve;
   stopDrawing();
   setMulti(false);
   busy = true;
@@ -431,15 +488,25 @@ async function navigate(num) {
   } catch {
     toast("Unable to display this page.");
   } finally {
+    keepScroll = false;
     busy = false;
   }
 }
-click("prev", () => navigate(order()[pageIndex() - 1].id));
-click("next", () => navigate(order()[pageIndex() + 1].id));
-function layout() {
+click("prev", () => views.step(-1));
+click("next", () => views.step(1));
+function layout(refresh = false) {
   if (!current()) return;
   const { view } = current();
   const { w, h } = dimensions();
+  const anchor =
+    views.continuous() &&
+    $("frame").parentElement.classList.contains("pageSlot") &&
+    !busy &&
+    !refresh
+      ? ($("frame").getBoundingClientRect().top -
+          workspace.getBoundingClientRect().top) /
+        $("frame").offsetHeight
+      : null;
   const zoom = Math.min(1.35, (workspace.clientWidth - 32) / w) * ratio;
   const sideways = angle() % 180 !== 0;
   scale =
@@ -458,6 +525,12 @@ function layout() {
     width: view.width * scale + "px",
     height: view.height * scale + "px",
   });
+  views.update(ratio, refresh === true);
+  if (anchor !== null)
+    workspace.scrollTop +=
+      $("frame").getBoundingClientRect().top -
+      workspace.getBoundingClientRect().top -
+      anchor * $("frame").offsetHeight;
   $("zoom").textContent = ratio === 1 ? "Fit" : Math.round(ratio * 100) + "%";
   paint();
 }
@@ -1008,8 +1081,7 @@ click("use", () => {
     insert(pad.toDataURL(), 165);
   }
 });
-async function buildPDF() {
-  const sequence = order();
+async function buildPDF(sequence = order()) {
   const structural =
     sequence.length !== doc.numPages || sequence.some((p, i) => p.id !== i + 1);
   const output = structural
@@ -1159,7 +1231,8 @@ $("paperForm").onsubmit = (e) => {
   );
   items.push({ sheet, w, h });
   $("paperDialog").close();
-  layout();
+  layout(true);
+  views.jump();
 };
 
 function resizePage(page, target) {
@@ -1467,12 +1540,17 @@ const stopDrawing = drawingBoard(
 );
 import { listDrafts, saveDraft, getDraft, deleteDraft } from "./drafts.js";
 click("returnHome", () => $("home").click());
-click("newDoc", async () => {
-  const pdf = await PDFDocument.create();
-  pdf.addPage(presets.A4);
-  await openFile(
-    new File([await pdf.save()], "Untitled.pdf", { type: "application/pdf" }),
-  );
+click("insertPage", () => {
+  if (!current() || busy) return;
+  const { w, h } = dimensions(),
+    id = crypto.randomUUID(),
+    list = order().slice();
+  list.splice(pageIndex() + 1, 0, { id, blank: [w, h], angle: 0 });
+  checkpoint();
+  items = items.filter((i) => !i.order);
+  items.push({ order: list });
+  if (paperFor(id)) items.push({ sheet: id, w, h });
+  navigate(id);
 });
 click("save", () => {
   if (busy) return;

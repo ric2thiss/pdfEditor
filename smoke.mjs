@@ -293,9 +293,70 @@ try {
   await p.waitForSelector(".item");
   assert.equal(await shapes.count(), 2);
   await p.click("#returnHome");
-  await p.click("#newDoc");
-  await p.waitForSelector("#sheet");
-  assert((await p.textContent("#sheet")).includes("A4"));
+  assert.equal(await p.locator("#newDoc").count(), 0);
+  await p.click("#apps");
+  assert.equal(
+    await p.getAttribute("#signatureApp", "href"),
+    "https://editmysignature-ric.vercel.app/",
+  );
+  assert.equal(
+    await p.getAttribute("#designerApp", "href"),
+    "https://designmypdf-ric.vercel.app/",
+  );
+  await p.keyboard.press("Escape");
+  await p.click("#sample");
+  await p.waitForSelector(".hit");
+  await p.hover("#insertPage");
+  assert.match(await p.textContent("#toolHint"), /blank page.*N/);
+  await p.keyboard.press("n");
+  const countIs = (label) =>
+    p.waitForFunction(
+      (label) => document.querySelector("#number").textContent === label,
+      label,
+    );
+  await countIs("2 / 2");
+  await p.click("#insertPage");
+  await countIs("3 / 3");
+  await p.keyboard.press("2");
+  await p.waitForSelector(".pageSlot");
+  assert.equal(await p.locator(".pageSlot").count(), 3);
+  await p.locator("#workspace").evaluate((el) => (el.scrollTop = 0));
+  await countIs("1 / 3");
+  await p.click("#customView");
+  await p.fill("#pageRange", "4");
+  await p.click("#rangeForm .primary");
+  assert(await p.isVisible("#rangeDialog"));
+  await p.fill("#pageRange", "1, 3");
+  await p.click("#rangeForm .primary");
+  await p.waitForFunction(
+    () => document.querySelectorAll(".pageSlot").length === 2,
+  );
+  await p.click("#next");
+  await countIs("3 / 3");
+  await p.keyboard.press("t");
+  await p.fill("#value", "Page three");
+  await p.click("#form .primary");
+  await p.waitForSelector(".item");
+  await p.click("#prev");
+  await countIs("1 / 3");
+  await p
+    .locator("#workspace")
+    .evaluate(
+      (el) =>
+        (el.scrollTop =
+          el.querySelector(".pageSlot").offsetHeight - el.clientHeight + 170),
+    );
+  await p.waitForSelector(".pageSlot > canvas");
+  await p.screenshot({ type: "png", path: "scroll.local" });
+  await p.click("#customView");
+  await p.fill("#pageRange", "2-3");
+  await p.click("#rangeForm .primary");
+  await countIs("2 / 3");
+  await p.click("#singleView");
+  await p.waitForFunction(() => !document.querySelector(".pageSlot"));
+  await p.reload();
+  await p.click("#sample");
+  await p.waitForSelector(".hit");
 
   await p.click("#pagesBtn");
   await p.waitForSelector("#grid canvas");

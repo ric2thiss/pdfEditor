@@ -12,12 +12,12 @@ Import this repository and select the Vite preset. Use `npm run build` and outpu
 
 ## Projects and shortcuts
 
-Create new starts a blank A4 document. Use Save to keep an editable project in this browser's IndexedDB, including the source PDF and uploaded images. Home lists saved projects. Save again to update the current project. Clearing site data or closing a private browsing session can remove projects. Download a separate PDF for a portable copy.
+Open a PDF and use Add page (N) to insert a blank page after the current one. Use Save to keep an editable project in this browser's IndexedDB, including the source PDF and uploaded images. Home lists saved projects. Save again to update the current project. Clearing site data or closing a private browsing session can remove projects. Download a separate PDF for a portable copy.
 
 - Use Ctrl on Windows or Linux and Command on Mac. Press + or - with that modifier to zoom, 0 to fit, S to save, C to copy, V to paste, D to duplicate, Z to undo and Shift+Z to redo. Modified scrolling also zooms.
 - Shift-click added elements or use Multi-select. Use Ctrl/Cmd+G to group, drag any member to move the group, and press Ctrl/Cmd+Shift+G to ungroup. Delete removes the selection. Escape deselects.
 - Draw with the pen or drag to create a shape. Custom shape closes a freehand outline. Choose Done to move or group drawings.
-- All pages shows a grid of current page previews. Drag a thumbnail or its grip to reorder pages, or focus the grip and use the arrow keys. Use the controls below each page to insert a matching blank page, duplicate, rotate clockwise or delete. One page must remain. Choose Done or open a thumbnail to apply the changes together. Undo reverses the batch. The paper size button changes one page or the whole document.
+- Beside the page counter, choose Single (1), Show all (2) or Custom (3) to scroll through a range such as 1, 3-5. Filtering does not remove pages from export. Organize (G) shows a grid of page previews. Drag a thumbnail or its grip to reorder pages, or focus the grip and use the arrow keys. Use the controls below each page to insert a matching blank page, duplicate, rotate clockwise or delete. One page must remain. Choose Done or open a thumbnail to apply the changes together. Undo reverses the batch. The paper size button changes one page or the whole document.
 - Drag to crop uploaded images and press Enter to apply. Reopen Edit to reset the crop or adjust background removal, which works best with solid backgrounds.
 
 ## Editing

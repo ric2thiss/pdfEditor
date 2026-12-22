@@ -538,11 +538,7 @@ nav button[aria-pressed="true"],
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-#newDoc {
-  margin: 0 auto 16px;
-  color: var(--deep);
-  border-color: var(--edge);
-}
+
 #library {
   text-align: left;
   margin: 0 auto 22px;
@@ -670,5 +666,135 @@ nav button[aria-pressed="true"],
   #grid .openPage {
     min-height: 160px;
     padding: 5px;
+  }
+}
+
+#views {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+#views button {
+  font-size: 13px;
+  padding: 7px 10px;
+}
+#pageRange {
+  width: 100%;
+  margin: 10px 0;
+}
+#appLinks {
+  background: var(--panel);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 8px 28px #001b3530;
+  margin: 0;
+  inset: 60px 12px auto auto;
+  padding: 6px;
+}
+#appLinks a {
+  display: block;
+  text-decoration: none;
+  color: var(--deep);
+  padding: 12px;
+  border-radius: 9px;
+}
+#appLinks a:hover {
+  background: var(--soft);
+}
+#apps,
+#insertPage,
+#pagesBtn {
+  color: var(--deep);
+}
+#workspace {
+  position: relative;
+  overflow-anchor: none;
+}
+.pageSlot {
+  position: relative;
+  margin: 0 auto 32px;
+  background: white;
+  box-shadow: 0 3px 14px #0002;
+  cursor: pointer;
+}
+.pageSlot:before {
+  content: attr(data-label);
+  position: absolute;
+  top: -22px;
+  left: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pageSlot:first-child {
+  margin-top: 14px;
+}
+.pageSlot:last-child {
+  margin-bottom: 0;
+}
+.pageSlot > canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.pageSlot:has(#frame) {
+  outline: 2px solid var(--accent);
+  cursor: auto;
+}
+.pageSlot #frame {
+  box-shadow: none;
+}
+#toolHint {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  pointer-events: none;
+  border: 0;
+  background: #103744;
+  color: white;
+  box-shadow: 0 4px 12px #0002;
+  font:
+    13px "Inter Variable",
+    sans-serif;
+  border-radius: 8px;
+  max-width: 94vw;
+  padding: 8px 11px;
+}
+#toolHint kbd {
+  display: inline-block;
+  margin-left: 9px;
+  color: #b0efea;
+  border: 1px solid #ffffff45;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+@media (max-width: 600px) {
+  header {
+    gap: 3px;
+  }
+  #apps {
+    padding: 7px;
+    font-size: 12px;
+  }
+  #editor nav:last-child button {
+    font-size: 12px;
+    padding: 7px 4px;
+  }
+  #views {
+    order: 1;
+  }
+  #pagesBtn {
+    order: 2;
+  }
+  #appLinks {
+    top: 49px;
+  }
+}
+@media (max-width: 430px) {
+  header:has(#exports:not([hidden])) #home {
+    font-size: 0;
+    gap: 0;
   }
 }
