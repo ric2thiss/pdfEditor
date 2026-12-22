@@ -17,6 +17,7 @@ const commands = {
   draw: ["Toggle the drawing tools", "B"],
   multi: ["Select several objects", "V"],
   paste: ["Paste copied items or text", "Ctrl+V"],
+  split: ["Download selected pages or split into single-page PDFs", "4"],
   merge: ["Append another PDF and arrange its pages", "J"],
   insertPage: ["Insert a blank page after this page", "N"],
   sheet: ["Change paper size", "P"],

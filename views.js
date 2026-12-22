@@ -1,3 +1,16 @@
+export function parsePages(value, order) {
+  const ids = new Set();
+  for (const part of value.split(",")) {
+    const match = part.trim().match(/^(\d+)(?:\s*[-\u2013]\s*(\d+))?$/);
+    const first = Number(match?.[1]),
+      last = Number(match?.[2] || first);
+    if (!match || first < 1 || last > order.length || last < first) {
+      return null;
+    }
+    for (let i = first; i <= last; i++) ids.add(order[i - 1].id);
+  }
+  return ids;
+}
 const $ = (id) => document.getElementById(id);
 
 export function pageViews({ sequence, current, go, size, preview, locked }) {
@@ -122,19 +135,12 @@ export function pageViews({ sequence, current, go, size, preview, locked }) {
   };
   $("rangeForm").onsubmit = (e) => {
     e.preventDefault();
-    const ids = new Set(),
-      order = sequence();
-    for (const part of $("pageRange").value.split(",")) {
-      const match = part.trim().match(/^(\d+)(?:\s*[-\u2013]\s*(\d+))?$/);
-      const first = Number(match?.[1]),
-        last = Number(match?.[2] || first);
-      if (!match || first < 1 || last > order.length || last < first) {
-        $("rangeHelp").textContent =
-          "Use numbers from 1 to " + order.length + " and ascending ranges.";
-        $("pageRange").focus();
-        return;
-      }
-      for (let i = first; i <= last; i++) ids.add(order[i - 1].id);
+    const ids = parsePages($("pageRange").value, sequence());
+    if (!ids) {
+      $("rangeHelp").textContent =
+        "Use numbers from 1 to " + sequence().length + " and ascending ranges.";
+      $("pageRange").focus();
+      return;
     }
     custom = ids;
     $("rangeDialog").close();
@@ -158,5 +164,11 @@ export function pageViews({ sequence, current, go, size, preview, locked }) {
       i = pages.findIndex((p) => p.id === current());
     if (pages[i + delta]) go(pages[i + delta].id, false);
   }
-  return { update, jump, step, continuous: () => mode !== "single" };
+  return {
+    customPages: () => (mode === "custom" ? visible() : null),
+    update,
+    jump,
+    step,
+    continuous: () => mode !== "single",
+  };
 }

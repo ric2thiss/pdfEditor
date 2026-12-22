@@ -410,7 +410,7 @@ async function render(num, indexOnly = false, needsFonts = false) {
   if (indexOnly) return;
   showPage(num, canvas);
 }
-import { pageViews } from "./views.js";
+import { parsePages, pageViews } from "./views.js";
 let keepScroll = false;
 function slotSize(p) {
   const paper = paperFor(p.id);
@@ -1155,11 +1155,7 @@ async function exportFile(share) {
         if (e.name === "AbortError") return;
       }
     }
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(file);
-    link.download = file.name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    downloadFile(file);
     if (share) $("send").showModal();
     else toast("Edited PDF ready.");
   } catch (e) {
@@ -1172,6 +1168,13 @@ async function exportFile(share) {
   } finally {
     busy = false;
   }
+}
+function downloadFile(file) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 click("download", () => exportFile(false));
 click("mail", () => exportFile(true));
@@ -1706,3 +1709,88 @@ async function showDrafts() {
   }
 }
 showDrafts();
+
+function splitSelection() {
+  const ids = parsePages($("splitRange").value, order());
+  $("splitInfo").textContent = ids
+    ? ids.size + " of " + order().length + " pages selected"
+    : "Enter page numbers from 1 to " +
+      order().length +
+      " or ascending ranges.";
+  $("splitSave").disabled = !ids;
+  return ids;
+}
+click("splitAll", () => {
+  $("splitRange").value = "1-" + order().length;
+  splitSelection();
+});
+click("splitCurrent", () => {
+  $("splitRange").value = pageIndex() + 1;
+  splitSelection();
+});
+click("split", () => {
+  if (busy) return;
+  const custom = views.customPages();
+  if (custom) {
+    const ids = new Set(custom.map((p) => p.id));
+    $("splitRange").value = order()
+      .flatMap((p, i) => (ids.has(p.id) ? [i + 1] : []))
+      .join(", ");
+    splitSelection();
+  } else $("splitAll").click();
+  $("splitMode").value = "pdf";
+  $("splitDialog").showModal();
+  $("splitRange").select();
+});
+$("splitRange").oninput = splitSelection;
+click("splitCancel", () => $("splitDialog").close());
+$("splitDialog").oncancel = (e) => {
+  if (busy) e.preventDefault();
+};
+$("splitForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (busy) return;
+  const ids = splitSelection();
+  if (!ids) return;
+  busy = true;
+  $("splitForm").inert = true;
+  $("splitInfo").textContent = "Preparing download...";
+  try {
+    const name = $("filename").textContent.replace(/\.pdf$/i, "");
+    const sequence = order();
+    if ($("splitMode").value === "zip") {
+      const { zipSync } = await import("fflate");
+      const files = {};
+      for (const [i, page] of sequence.entries()) {
+        if (!ids.has(page.id)) continue;
+        $("splitInfo").textContent = "Preparing page " + (i + 1) + "...";
+        files[
+          "page-" +
+            String(i + 1).padStart(String(sequence.length).length, "0") +
+            ".pdf"
+        ] = await buildPDF([page]);
+      }
+      downloadFile(
+        new File([zipSync(files, { level: 0 })], name + "-pages.zip", {
+          type: "application/zip",
+        }),
+      );
+    } else {
+      const data = await buildPDF(sequence.filter((p) => ids.has(p.id)));
+      downloadFile(
+        new File([data], name + "-selection.pdf", { type: "application/pdf" }),
+      );
+    }
+    $("splitDialog").close();
+    toast("Download ready.");
+  } catch (error) {
+    console.error(error);
+    $("splitInfo").textContent =
+      error instanceof RangeError
+        ? error.message
+        : "Could not export these pages. Try a smaller selection.";
+  } finally {
+    busy = false;
+    $("splitForm").inert = false;
+  }
+};

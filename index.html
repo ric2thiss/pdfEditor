@@ -168,6 +168,7 @@
         <button id="returnHome">Home</button
         ><button id="insertPage">+ Add page</button
         ><button id="merge">Merge PDF</button
+        ><button id="split">Split PDF</button
         ><input
           hidden
           id="mergeFile"
@@ -253,6 +254,37 @@
       id="photo"
       accept="image/*"
     />
+    <dialog id="splitDialog">
+      <form id="splitForm">
+        <h2>Split PDF</h2>
+        <label for="splitRange">Pages to download</label>
+        <input
+          id="splitRange"
+          placeholder="1, 3-5, 8"
+          required
+          autocomplete="off"
+        />
+        <small id="splitInfo" role="status"></small>
+        <div>
+          <button type="button" id="splitCurrent">Current page</button
+          ><button type="button" id="splitAll">All pages</button>
+        </div>
+        <label
+          >Download as<select id="splitMode">
+            <option value="pdf">One PDF</option>
+            <option value="zip">One PDF per page (ZIP)</option>
+          </select></label
+        >
+        <p>
+          Use commas and ranges. Pages keep their document order and edits. The
+          open document stays unchanged.
+        </p>
+        <div>
+          <button type="button" id="splitCancel">Cancel</button
+          ><button class="primary" id="splitSave">Download</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="rangeDialog">
       <form id="rangeForm">
         <h2>Show selected pages</h2>

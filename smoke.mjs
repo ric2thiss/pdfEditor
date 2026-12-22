@@ -546,6 +546,38 @@ try {
   } finally {
     await merged.destroy();
   }
+
+  await p.click("#split");
+  await p.fill("#splitRange", "0,4");
+  assert(await p.isDisabled("#splitSave"));
+  await p.fill("#splitRange", "3, 2-3");
+  const extract = p.waitForEvent("download");
+  await p.click("#splitSave");
+  const subset = await getDocument({
+    data: new Uint8Array(await readFile(await (await extract).path())),
+    useSystemFonts: true,
+  }).promise;
+  assert.equal(subset.numPages, 2);
+  for (const [i, label] of ["Keep this edit", "Imported A"].entries()) {
+    const page = await subset.getPage(i + 1);
+    assert((await page.getTextContent()).items.some((t) => t.str === label));
+  }
+  await subset.destroy();
+  await p.keyboard.press("4");
+  await p.selectOption("#splitMode", "zip");
+  const zipDownload = p.waitForEvent("download");
+  await p.click("#splitSave");
+  const { unzipSync } = await import("fflate");
+  const files = unzipSync(
+    new Uint8Array(await readFile(await (await zipDownload).path())),
+  );
+  assert.equal(Object.keys(files).length, 3);
+  for (const [i, w] of [720, 595, 420].entries()) {
+    const part = await PDFDocument.load(files["page-" + (i + 1) + ".pdf"]);
+    assert.equal(part.getPageCount(), 1);
+    assert.equal(part.getPage(0).getWidth(), w);
+  }
+  await atPage("2 / 3");
   console.log("passed");
 } finally {
   await browser.close();

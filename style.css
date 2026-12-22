@@ -680,6 +680,7 @@ nav button[aria-pressed="true"],
   font-size: 13px;
   padding: 7px 10px;
 }
+#splitRange,
 #pageRange {
   width: 100%;
   margin: 10px 0;
